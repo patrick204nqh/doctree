@@ -10,6 +10,7 @@ import { reloadCurrent } from './reader.js';
 import { focusTableFilter } from './table.js';
 import { openPalette } from './palette.js';
 import { getSites, setSites } from './links.js';
+import { rescan } from './tree.js';
 import { parseSites } from './core.js';
 
 const settingsBtn = document.getElementById('settings-btn');
@@ -30,6 +31,7 @@ const PREFS = {
   tree:    { get: () => mainEl.dataset.tree, set: (v) => setTreeShown(v === 'on', true) },
   rows:    { get: () => pref.get('rows') ?? '500', set: setRows },
   wrap:    { get: () => (pref.on('table-wrap', false) ? 'on' : 'off'), set: (v) => setWrapCells(v === 'on') },
+  hidden:  { get: () => (pref.on('show-hidden') ? 'on' : 'off'), set: (v) => { pref.setOn('show-hidden', v === 'on'); rescan(true); } },
 };
 
 setupMenu(settingsMenu, settingsBtn, showSettings, settingsBtn);

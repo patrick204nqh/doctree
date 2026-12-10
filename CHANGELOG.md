@@ -4,7 +4,7 @@
 
 ## 1.6.0 — 2026-12-11
 
-- Tree: an eye button in the tree header shows hidden files and folders (names starting with a dot). It is off by default and the choice is kept. `.git` and `node_modules` stay out of the tree either way.
+- Settings: **Hidden files** shows files and folders whose names start with a dot in the tree. It is off by default and the choice is kept. `.git` and `node_modules` stay out of the tree either way.
 
 ## 1.5.0 — 2026-11-25
 

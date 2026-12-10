@@ -251,9 +251,6 @@ kbd {
   color: var(--fg);
   background: var(--sidebar-hover-bg);
 }
-.tree-tool[aria-pressed="true"] {
-  color: var(--link);
-}
 .tree-tool:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: -2px;

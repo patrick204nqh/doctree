@@ -13,7 +13,6 @@ const RESCAN_MS = 15000;
 const ICON_COLLAPSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5l4 3.5 4-3.5M4 13.5L8 10l4 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_REVEAL   = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const ICON_REFRESH  = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2v3.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_HIDDEN   = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 11.7 12.5 8 12.5 1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
 
 const filterEl = document.getElementById('filter');
 let treeSig = ''; // paths of the shown files, to tell whether a rescan found a change
@@ -65,16 +64,13 @@ export function renderTree(rootNode) {
   filterEl.value = '';
   state.allFiles = flatten(rootNode);
   treeSig = signature(state.allFiles);
-  // Header: folder name, then tools to collapse everything, find the open file or show dot folders
+  // Header: folder name, then tools to collapse everything or find the open file
   const head = document.createElement('div');
   head.className = 'tree-head';
-  const hiddenBtn = treeTool(ICON_HIDDEN, 'Show hidden files and folders (.git and node_modules stay out)', toggleHidden);
-  hiddenBtn.setAttribute('aria-pressed', pref.on('show-hidden'));
   head.append(
     textSpan('tree-root-label', rootNode.name),
     treeTool(ICON_COLLAPSE, 'Collapse all folders', collapseAll),
     treeTool(ICON_REVEAL, 'Show the open file in the tree', revealCurrent),
-    hiddenBtn,
     treeTool(ICON_REFRESH, 'Rescan the folder for new files', () => rescan(true)),
   );
   treeEl.appendChild(head);
@@ -83,13 +79,6 @@ export function renderTree(rootNode) {
     return;
   }
   treeEl.appendChild(buildUL(rootNode.children));
-}
-
-function toggleHidden(e) {
-  const on = !pref.on('show-hidden');
-  pref.setOn('show-hidden', on);
-  e.currentTarget.setAttribute('aria-pressed', on);
-  rescan(true);
 }
 
 function buildUL(children) {
@@ -204,7 +193,7 @@ async function rescanLoop() {
   setTimeout(rescanLoop, Math.max(RESCAN_MS, (performance.now() - started) * 20));
 }
 
-async function rescan(force) {
+export async function rescan(force) {
   const root = state.rootHandle;
   if (!root || scanning || (!force && performance.now() - lastScanEnd < 2000)) return;
   scanning = true;
