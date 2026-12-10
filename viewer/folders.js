@@ -4,7 +4,7 @@
  */
 import {
   state, bodyEl, fileNameEl, fileMetaEl, modeSwitch, copyContentBtn, sidebar, treeEl, copyGroup, resizeHandle,
-  treeToggleBtn, quickBtn, navGroup, MAC,
+  treeToggleBtn, quickBtn, navGroup, MAC, pref,
 } from './state.js';
 import { textSpan, menuItem, setupMenu, flash } from './dom.js';
 import { buildTree, findIndex, hashToPath, parseBase } from './core.js';
@@ -226,7 +226,7 @@ async function showRoot(rec) {
 
   let tree;
   try {
-    tree = await buildTree(rec.handle, [rec.handle.name]);
+    tree = await buildTree(rec.handle, [rec.handle.name], pref.on('show-hidden'));
   } catch (err) {
     console.warn('[Doctree] cannot read folder:', err);
     state.currentFolder = null;

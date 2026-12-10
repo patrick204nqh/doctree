@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.6.0 — 2026-12-11
+
+- Tree: an eye button in the tree header shows hidden files and folders (names starting with a dot). It is off by default and the choice is kept. `.git` and `node_modules` stay out of the tree either way.
+
 ## 1.5.0 — 2026-11-25
 
 - History: **Back** and **Forward** buttons beside Open Folder step through the files you opened (greyed when there is nowhere to go; they never leave Doctree for the page the tab came from). Back and Forward also return to where you had scrolled in the file. Alt + ←/→ and ⌘[ / ⌘] work as before.

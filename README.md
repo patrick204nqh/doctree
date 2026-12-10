@@ -91,11 +91,11 @@ No folder to hand? Open [`examples/demo`](examples/demo) from this repository.
 
 **Raw** shows the exact text on disk, markup included, so you can select and copy it. The choice lasts for that file until you open another. Text files over 256 KB show the first 256 KB with a **Show all** button. The toolbar shows the file type and size (`Ruby · 4.2 KB`).
 
-Dotfiles, `node_modules` and folders with no supported file are hidden from the tree.
+Dotfiles and dot folders are hidden until you press the eye button above the tree. `.git`, `node_modules` and folders with no supported file are always hidden.
 
 ## Using Doctree
 
-**Tree and links.** Click a folder's name to open its entry file and expand it, or its chevron to expand only. The two buttons beside the folder name collapse every folder and jump back to the open file. Every file you open is a history step: the ‹ › buttons beside Open Folder (also Alt + ←/→, or ⌘[ / ⌘]) go Back and Forward, and Back returns to where you were scrolled in that file. A link to a folder (`flows/`) opens that folder's entry file, and `other.md#section` scrolls to the heading. The address bar `#path` is a deep link to the open file.
+**Tree and links.** Click a folder's name to open its entry file and expand it, or its chevron to expand only. The buttons beside the folder name collapse every folder, jump back to the open file, show hidden files and rescan the folder. Every file you open is a history step: the ‹ › buttons beside Open Folder (also Alt + ←/→, or ⌘[ / ⌘]) go Back and Forward, and Back returns to where you were scrolled in that file. A link to a folder (`flows/`) opens that folder's entry file, and `other.md#section` scrolls to the heading. The address bar `#path` is a deep link to the open file.
 
 **Breadcrumb.** The toolbar shows the open file's path. Hover a folder (or focus it and press the down arrow) to list what it holds: the entry file, then subfolders, then files. Hover a subfolder (or press the right arrow) to open its list beside it; the left arrow goes back. Pick a file to open it, or a subfolder to open its first file.
 

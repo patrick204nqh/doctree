@@ -30,6 +30,13 @@ test('buildTree: skips dot names, build dirs and unsupported files', async () =>
   assert.deepEqual(names(await C.buildTree(root, ['r'])), ['a.md', 'notes.JSON']);
 });
 
+test('buildTree: showHidden lists dot names but still skips .git and node_modules', async () => {
+  const root = dir('r', [
+    file('.hidden.md'), dir('.github', [file('a.md')]), dir('.git', [file('a.md')]), dir('node_modules', [file('a.md')]),
+  ]);
+  assert.deepEqual(names(await C.buildTree(root, ['r'], true)), ['.github', '.hidden.md']);
+});
+
 test('buildTree: paths include every ancestor name', async () => {
   const tree = await C.buildTree(dir('r', [dir('d', [file('f.md')])]), ['r']);
   assert.deepEqual(tree.children[0].children[0].path, ['r', 'd', 'f.md']);

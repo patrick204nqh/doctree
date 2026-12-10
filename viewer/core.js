@@ -210,7 +210,7 @@ export function columnStats(rows, idx, col, { top = 12, bins = 10 } = {}) {
 
 const FM_SKIP = new Set(['schema', 'key']);                // front matter keys not worth a chip
 const INDEX_NAMES = ['index.md', 'readme.md', 'task.md'];  // a folder's entry file, first match wins
-const IGNORED_DIRS = new Set(['node_modules', '__pycache__']);
+const IGNORED_DIRS = new Set(['.git', 'node_modules', '__pycache__']);
 
 /** Leading "---" fence with simple "key: value" lines. Nested or list values are skipped. */
 export function splitFrontmatter(text) {
@@ -306,17 +306,18 @@ export function folderItems(files, folderPath) {
 
 /**
  * Read a directory handle into { name, type, path, children }.
- * Folders first (A–Z), then files (A–Z); the entry file leads. Dot-names and build dirs are skipped.
+ * Folders first (A–Z), then files (A–Z); the entry file leads. Build dirs and .git are always skipped;
+ * other dot-names only unless showHidden.
  */
-export async function buildTree(dirHandle, pathArr) {
+export async function buildTree(dirHandle, pathArr, showHidden = false) {
   const node = { name: dirHandle.name, type: 'dir', path: pathArr, children: [] };
   const dirs = [], files = [];
 
   for await (const [name, handle] of dirHandle) {
-    if (name.startsWith('.') || IGNORED_DIRS.has(name)) continue;
+    if ((!showHidden && name.startsWith('.')) || IGNORED_DIRS.has(name)) continue;
     const childPath = [...pathArr, name];
     if (handle.kind === 'directory') {
-      dirs.push(await buildTree(handle, childPath));
+      dirs.push(await buildTree(handle, childPath, showHidden));
     } else if (handle.kind === 'file' && SHOWN.test(name)) {
       files.push({ name, type: 'file', handle, path: childPath });
     }
