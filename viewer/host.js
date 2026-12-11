@@ -3,7 +3,7 @@
  * The extension's side of the engine (engine/engine.js): what the engine asks the page, the open folder and the toolbar.
  * reader.js calls `engine.show` for every file the engine can draw.
  */
-import { state, fileMetaEl, modeSwitch, previewBtn, rawBtn, contentWrapper, copyContentBtn } from './state.js';
+import { state, pref, fileMetaEl, modeSwitch, previewBtn, rawBtn, contentWrapper, copyContentBtn } from './state.js';
 import { isRelativeLink, resolveLink, resolvePathArray } from '../engine/core.js';
 import { createEngine } from '../engine/engine.js';
 import { isDark, getSites } from './settings.js';
@@ -49,7 +49,7 @@ function onView(view) {
   rawBtn.setAttribute('aria-pressed', String(view.raw));
   contentWrapper.classList.toggle('fill', view.fill);
   copyContentBtn.disabled = false;
-  copyContentBtn.title = view.copy === 'image' ? 'Copy the image' : "Copy the file's text";
+  copyContentBtn.title = { image: 'Copy the image', table: 'Copy the matching rows (visible columns), every page' }[view.copy] ?? "Copy the file's text";
 }
 
 /** `resolveUrl` is added in single-file mode (see reader.js loadFromStorage). Imports from settings.js and reader.js are read when called: those modules import this one. */
@@ -60,6 +60,8 @@ export const host = {
   isDark: () => isDark(),
   diskLink,
   onView,
+  store: { get: (key) => pref.get(key), set: (key, value) => pref.set(key, value), remove: (key) => pref.remove(key) },
+  scope: () => state.currentFolder?.id ?? '', // a table's flags and hidden columns are kept per folder
   onMeta: (text) => { fileMetaEl.textContent = text; },
 };
 

@@ -6,7 +6,7 @@
  *
  * `shape` is "bars" (a list of horizontal bars), "columns", "line" or "donut"; `points` are as in chart.js.
  */
-import { niceTicks } from '../engine/core.js';
+import { niceTicks } from './core.js';
 import { pct, seriesVar } from './chart.js';
 
 const W = 1200;
@@ -16,14 +16,15 @@ const HEAD = 96;
 const FOOT = 48;
 const TAU = Math.PI * 2;
 
-export function chartToCanvas({ shape, points, title, subtitle, note = '' }) {
-  const theme = getComputedStyle(document.documentElement);
+export function chartToCanvas(doc, { shape, points, title, subtitle, note = '' }) {
+  const { getComputedStyle } = doc.defaultView;
+  const theme = getComputedStyle(doc.documentElement);
   const color = (name) => theme.getPropertyValue(name).trim();
-  const family = getComputedStyle(document.body).fontFamily;
+  const family = getComputedStyle(doc.body).fontFamily;
 
   const bodyH = shape === 'bars' ? points.length * 36 + 8 : shape === 'donut' ? Math.max(300, points.length * 34 + 24) : 340;
   const H = HEAD + bodyH + FOOT;
-  const canvas = document.createElement('canvas');
+  const canvas = doc.createElement('canvas');
   canvas.width = W * SCALE;
   canvas.height = H * SCALE;
   const ctx = canvas.getContext('2d');

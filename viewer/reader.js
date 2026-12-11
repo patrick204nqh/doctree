@@ -1,14 +1,12 @@
 /**
  * reader.js
  * Opens a file and shows it: navigation (history, deep links), reload when the file changes on disk, and the
- * previews the reader still draws itself (CSV and TSV tables, diagrams, HTML, media). The engine (host.js) draws
- * every other file.
+ * previews the reader still draws itself (diagrams, HTML, media). The engine (host.js) draws every other file.
  */
 import { state, bodyEl, fileNameEl, fileMetaEl, modeSwitch, previewBtn, rawBtn, contentWrapper, copyGroup, copyContentBtn } from './state.js';
 import {
   isRelativeLink, resolveLink, resolveUrl, hashToPath, pathToHash, fileInfo, formatSize, stampOf, MEDIA_TAGS,
 } from '../engine/core.js';
-import { renderTable } from './table.js';
 import { buildToc } from './outline.js';
 import { renderCrumbs } from './crumbs.js';
 import { highlightActiveByPath } from './tree.js';
@@ -17,11 +15,9 @@ import { isDark } from './settings.js';
 import { engine, host, navigateToHandle, fileAt } from './host.js';
 
 const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (Mermaid)
-const TABLE_CAP = 5 * FORMAT_CAP; // CSV and TSV are shown as a table up to this size
 const RELOAD_CHECK_MS = 2000;
 let blobUrls = []; // object URLs to revoke on next file load
 let rawPath = null; // path of the file the reader switched to its raw text
-let tableCopy = null; // the open CSV/TSV table's rows as shown (filtered, sorted), for Copy; null for any other file
 let engineShown = false; // the open file was drawn by the engine
 let removed = false; // the open file is gone from disk; its last copy stays on screen
 const leftAt = new Map(); // hash of a file → scroll position when the reader left it, so Back lands where they were
@@ -123,20 +119,17 @@ rawBtn.addEventListener('click', () => setRaw(true));
 
 /** The open file on the clipboard: a picture as an image, a table as the rows shown, anything else as its text on disk. */
 export async function copyCurrent() {
-  if (tableCopy) return navigator.clipboard.writeText(tableCopy());
   if (engineShown) return engine.copy();
   return navigator.clipboard.writeText(await (await state.currentHandle.getFile()).text());
 }
 
 /** Previews the reader draws itself; every other file, and these in Raw or past their size cap, go to the engine. */
-const OWN_PREVIEW = new Set(['html', 'csv', 'tsv', 'mmd', 'mermaid']);
+const OWN_PREVIEW = new Set(['html', 'mmd', 'mermaid']);
 
 async function renderFile(file, info, pathArr) {
   const raw = rawPath === pathArr.join('/');
-  const table = info.ext === 'csv' || info.ext === 'tsv';
   const media = Object.hasOwn(MEDIA_TAGS, info.ext);
-  const preview = OWN_PREVIEW.has(info.ext) && !raw && (info.ext === 'html' || file.size <= (table ? TABLE_CAP : FORMAT_CAP));
-  tableCopy = null;
+  const preview = OWN_PREVIEW.has(info.ext) && !raw && (info.ext === 'html' || file.size <= FORMAT_CAP);
   engineShown = !media && !preview;
 
   if (engineShown) {
@@ -161,7 +154,6 @@ async function renderFile(file, info, pathArr) {
 
   const text = await file.text();
   if (info.ext === 'html') await renderHtml(text, pathArr);
-  else if (table) tableCopy = renderTable(text, info.ext === 'csv' ? ',' : '\t', pathArr.join('/'));
   else await renderDiagram(text);
   buildToc();
 }

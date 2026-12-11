@@ -3,14 +3,16 @@
  * Shows one file in one element. A host picks the file and owns the folder, the toolbar and the
  * navigation; see ENGINE.md. No browser-extension APIs, no state shared across engines, no fixed element ids.
  *
- * Moved so far: source and plain text, JSON and JSONL, images, Markdown. Any other type shows as text.
+ * Moved so far: source and plain text, JSON and JSONL, images, Markdown, CSV and TSV tables. Any other type shows as text.
  *
  * createEngine({ libs, host, allowedUriRegexp, linkCards })
  *   libs              { hljs, marked, DOMPurify, mermaid }: hljs, marked and DOMPurify are needed for what they show;
  *                     a missing hljs shows code unhighlighted and a missing mermaid leaves a Mermaid fence as code.
  *   host              what only the host knows (all optional): resolveLink(path, href), resolveUrl(href),
  *                     readRelative(path, ref), navigate(path, anchor), diskLink(path, anchor), isDark(),
- *                     onView(view) before a file is drawn, onMeta(text) when its size is known later, copy(text, html).
+ *                     onView(view) before a file is drawn, onMeta(text) when its size is known later, copy(text, html),
+ *                     store { get, set, remove } and scope() for what a table remembers (flags, hidden columns, rows per
+ *                     page, wrapped cells); scope() prefixes the keys, so one file in two folders keeps two sets.
  *   allowedUriRegexp  DOMPurify's ALLOWED_URI_REGEXP for Markdown; SAFE_URI by default.
  *   linkCards         false (default), true or { sites }: marks trusted-site links and shows hover cards read from
  *                     those sites. The engine's only network use.
@@ -20,11 +22,14 @@ import {
 } from './core.js';
 import { decorateLinks, attachLinkCards } from './links.js';
 import { emojify } from './emoji.js';
+import { renderTable } from './table.js';
+import { flash } from './menu.js';
 
 const TEXT_CAP = 256 * 1024; // bytes shown before "Show all"
 const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (JSON); highlighting stops at twice this
 const JSON_NODE_CAP = 20000; // tree rows built before falling back to the indented text
-const PREVIEW = new Set(['md', 'svg', 'json', 'jsonl']); // types with a preview; the others show their text
+const TABLE_CAP = 5 * FORMAT_CAP; // CSV and TSV are shown as a table up to this size
+const PREVIEW = new Set(['md', 'svg', 'json', 'jsonl', 'csv', 'tsv']); // types with a preview; the others show their text
 const UNCAPPED = new Set(['md', 'svg']); // previewed at any size
 
 /** Links Markdown may keep: web links, mail and relative references. Not file:, blob: or chrome-extension:. */
@@ -32,9 +37,10 @@ export const SAFE_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|
 
 export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, linkCards = false }) {
   let blobUrls = []; // object URLs to revoke on the next file
-  let current = null; // { file, ext, path } of the open file, for copy and links
+  let current = null; // { file, ext, path, target, tableCopy } of the open file, for copy, links and the table filter
   let off = null; // removes the listeners of the open target
   let seq = 0; // a show is stale once another show or dispose has run
+  const tableStates = new Map(); // file path → its table's filter, sort, page and selection; kept so a reload puts you back
 
   function dispose() {
     seq++;
@@ -59,9 +65,10 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     const id = seq;
     const doc = target.ownerDocument;
     const info = fileInfo(file.name);
-    const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= FORMAT_CAP);
+    const delim = info.ext === 'csv' ? ',' : info.ext === 'tsv' ? '\t' : null;
+    const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= (delim ? TABLE_CAP : FORMAT_CAP));
     const image = IMAGE_EXTS.has(info.ext) && !(info.ext === 'svg' && raw);
-    current = { file, ext: info.ext, path };
+    current = { file, ext: info.ext, path, target, tableCopy: null };
     off = attach(target);
 
     const view = {
@@ -70,7 +77,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       canPreview,
       raw,
       fill: false,
-      copy: image && info.ext !== 'svg' ? 'image' : 'text',
+      copy: image && info.ext !== 'svg' ? 'image' : delim && canPreview && !raw ? 'table' : 'text',
     };
     host.onView?.(view); // the host's toolbar can change before a slow render
     if (image) {
@@ -80,20 +87,33 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       const text = await file.text();
       if (id !== seq) return view;
       if (info.ext === 'md') await renderMarkdown(doc, target, text, path, id);
-      else renderJson(doc, target, text, info.ext === 'jsonl');
+      else if (delim) {
+        current.tableCopy = renderTable(doc, target, text, delim, path.join('/'), {
+          store: host.store, scope: host.scope?.() ?? '', states: tableStates, copyText: writeText,
+        });
+      } else renderJson(doc, target, text, info.ext === 'jsonl');
     } else {
       await renderText(doc, target, file, info.lang, id);
     }
     return view;
   }
 
-  /** What the toolbar Copy does for the open file: a picture as an image, anything else as its text. */
+  /** What the toolbar Copy does for the open file: a picture as an image, a table as the rows shown, anything else as its text. */
   async function copy() {
     if (!current) return;
+    if (current.tableCopy) return writeText(current.tableCopy());
     const { file, ext } = current;
     if (!IMAGE_EXTS.has(ext) || ext === 'svg') return writeText(await file.text());
     const png = ext === 'png' ? Promise.resolve(file.slice(0, file.size, 'image/png')) : toPng(file);
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); // a promise keeps the click's user activation
+  }
+
+  /** Put the cursor in the open table's filter box; false when the open file has none. */
+  function focusFilter() {
+    const box = current?.target.querySelector('.table-bar input');
+    box?.focus();
+    box?.select();
+    return Boolean(box);
   }
 
   /** Clicks under `target`: a link inside a file, and a Copy button on a block. Returns the function that stops listening. */
@@ -421,7 +441,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     target.replaceChildren(bar, tree);
   }
 
-  return { show, copy, dispose };
+  return { show, copy, focusFilter, dispose };
 }
 
 /** A code block or quote with a Copy button that shows on hover. */
@@ -436,13 +456,6 @@ function wrapCode(doc, pre) {
   pre.replaceWith(wrap); // does nothing for a block that is not in the page yet
   wrap.append(pre, btn);
   return wrap;
-}
-
-function flash(btn, text = 'Copied', ms = 1200) {
-  btn.dataset.label ??= btn.textContent;
-  btn.textContent = text;
-  clearTimeout(btn.flashTimer);
-  btn.flashTimer = setTimeout(() => { btn.textContent = btn.dataset.label; }, ms);
 }
 
 async function toPng(file) {

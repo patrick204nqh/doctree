@@ -117,7 +117,7 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 
 ## Develop
 
-`engine/` is the part that shows a file in an element and can be reused: `core.js` holds the pure logic (tree building, search, link resolution, file types, JSON and CSV parsing, front matter, heading ids, recent files, hash paths) with no DOM, so Node can test it (`npm test`), and `engine.js` renders a file into an element for a host to drive (see [ENGINE.md](./ENGINE.md)). The rest of `viewer/` is the extension's own plain ES modules with no build step, one per feature:
+`engine/` is the part that shows a file in an element and can be reused: `core.js` holds the pure logic (tree building, search, link resolution, file types, JSON and CSV parsing, front matter, heading ids, recent files, hash paths) with no DOM, so Node can test it (`npm test`), and `engine.js` renders a file into an element for a host to drive (see [ENGINE.md](./ENGINE.md)). `table.js` (CSV and TSV tables: filter, columns, sort, pages, row flags, charts), `chart.js` and `chart-png.js` (the chart as SVG and as a PNG for Copy image and Save PNG) live there too. The rest of `viewer/` is the extension's own plain ES modules with no build step, one per feature:
 
 | File | Owns |
 |------|------|
@@ -132,10 +132,7 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 | `palette.js` | Quick open and recent files |
 | `outline.js` | Outline panel |
 | `host.js` | The engine's host: folder lookups, toolbar updates, the engine instance |
-| `reader.js` | Navigation, reload on change; draws CSV tables, diagrams, HTML and media itself and hands every other file to the engine |
-| `table.js` | CSV and TSV tables: filter, columns, sort, pages, row flags |
-| `chart.js` | Draws a table column's counts as bars, columns, a line or a donut |
-| `chart-png.js` | Draws the same chart onto a canvas for Copy image and Save PNG |
+| `reader.js` | Navigation, reload on change; draws diagrams, HTML and media itself and hands every other file to the engine |
 | `html-frame.html` | Sandboxed page that runs an opened HTML file (declared under `sandbox` in the manifest) |
 
 Check the DOM code by loading the extension unpacked. `npm run package` builds `doctree.zip` (the files the extension needs, no tests or brand assets) for the Chrome Web Store; the listing text and permission justifications are in [store/listing.md](./store/listing.md).

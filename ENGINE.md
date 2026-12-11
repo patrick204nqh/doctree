@@ -1,6 +1,6 @@
 # Doctree engine (draft spec)
 
-Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images and Markdown (`show`, `copy`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js` and the icons live in `engine/` too. Mermaid files, CSV and charts, HTML, media and the content CSS have not moved; the extension's `viewer/host.js` wires the engine in, and `reader.js` hands it every file except CSV and TSV tables, `.mmd` diagrams, HTML and media. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
+Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images, Markdown and CSV and TSV tables with charts (`show`, `copy`, `focusFilter`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js`, `table.js`, `chart.js`, `chart-png.js`, `menu.js` and the icons live in `engine/` too. Mermaid files, HTML, media and the content CSS have not moved; the extension's `viewer/host.js` wires the engine in, and `reader.js` hands it every file except `.mmd` diagrams, HTML and media. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
 
 The engine shows one file in one element. A host (the Chrome extension, Lookout's `WKWebView`) picks the file, the folder, the toolbar and the navigation. The engine holds no `chrome.*`, no `state.js` singleton and no fixed element id.
 
@@ -33,7 +33,7 @@ engine.dispose();    // revokes blob URLs, detaches listeners
 | `host.diskLink(path, anchor) -> string` | `diskLink` (uses `state.currentFolder.base`) | a block's Copy puts a pasteable path |
 | `host.onView(view)` (optional) | the toolbar code at the top of `renderFile` | the file's label, size, preview and copy kind, before a slow render |
 | `host.onMeta(text)` | `fileMetaEl.textContent` | the late "800 x 600" of an image |
-| `host.store` (optional `get` / `set`) | `pref` in `table.js` | a table's remembered filter, sort, columns |
+| `host.store` (optional `{ get, set, remove }`) and `host.scope()` | `pref` and `state.currentFolder.id` in `table.js` | a table's saved flags and hidden columns (keys `flags:<scope>:<path>`, `cols:<scope>:<path>`), and the host's `rows` and `table-wrap` settings. Filter, sort, page and selection are kept in the engine for the session |
 | `host.copy(text, html) -> Promise` (optional) | `navigator.clipboard` | hosts where the clipboard API is not available |
 | `options.linkCards` (default `false`) | `decorateLinks` (`links.js`) | trusted-site hover cards: the engine's only network use |
 | `options.htmlFrameUrl` | the literal `'html-frame.html'` | where the sandboxed frame for `.html` files loads |
@@ -83,7 +83,7 @@ Stage 1 (`./core`, commit 09284e07fd) is done. This section adds what the first 
 |---|---|---|
 | Single-file mode rewrites links and images to real URLs (`resolveUrl(href, baseDir)`), not to `data-md-link`. `host.resolveLink` returns `{ path, anchor }`, so it cannot express this. | `renderMarkdown` `mode === 'single'` | Add optional `host.resolveUrl(href) -> string or null`. If it returns a string, the engine writes it into `href` or `src`; else a relative link becomes `data-md-link` and a click calls `host.navigate`. `mode` goes away. |
 | `host.store` lists `get` / `set`, but `table.js` also calls `pref.remove` (flags, hidden columns). | `table.js` 58-61 | `host.store` is `{ get, set, remove }`. |
-| `table.js` scopes saved flags and columns by `state.currentFolder.id`. | `table.js` 55 | The engine builds keys from the file path only (`flags:<path>`, `cols:<path>`). The host's `store` adds the folder scope. |
+| `table.js` scopes saved flags and columns by `state.currentFolder.id`. | `table.js` 55 | Done as `host.scope()`: the engine builds `flags:<scope>:<path>`, the same key as before, so flags already saved still load. |
 | The engine reads two host settings: `rows` and `table-wrap` (`table.js` 25, 442). `links.js` reads `sites`. | `table.js`, `links.js` | Read through `host.store.get`; the Settings panel stays in the host and writes the same keys. `linkCards` takes the `sites` list as an option, so `links.js` no longer reads `pref`. |
 | `table.js` sets `copyContentBtn.title` and `bodyEl.replaceChildren`. | `table.js` 443-444 | `show` returns `view.copyTitle`; the engine renders into `target`. |
 | `toPng` (Copy image) needs `createImageBitmap` and `OffscreenCanvas`. | `reader.js` 161 | Stays browser-only, inside `engine.copy()`. Not covered by jsdom tests. |
