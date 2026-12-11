@@ -137,9 +137,25 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 
 Check the DOM code by loading the extension unpacked. `npm run package` builds `doctree.zip` (the files the extension needs, no tests or brand assets) for the Chrome Web Store; the listing text and permission justifications are in [store/listing.md](./store/listing.md).
 
-### Use the logic as a package
+### Use it as a package
 
-`@patrick204nqh/doctree/core` is `engine/core.js` on its own: pure ES module, no DOM, no dependencies.
+`npm i @patrick204nqh/doctree` gives you the engine that draws Doctree's files in any page, and the pure logic under it. It is ES modules for the browser, with no build step.
+
+| Import | What it is |
+|---|---|
+| `@patrick204nqh/doctree/engine` | `createEngine({ libs, host })`: shows one file in one element |
+| `@patrick204nqh/doctree/engine.css`, `@patrick204nqh/doctree/theme.css` | The look of what the engine draws, and the light and dark colours it reads |
+| `@patrick204nqh/doctree/core` | Pure logic with no DOM: tree building, CSV and JSON parsing, front matter, link resolution |
+
+```js
+import { createEngine } from '@patrick204nqh/doctree/engine';
+
+// marked, DOMPurify, hljs and mermaid are yours: the engine takes them rather than importing them
+const engine = createEngine({ libs: { marked, DOMPurify, hljs, mermaid }, host: { resolveLink, readRelative, navigate } });
+const view = await engine.show(element, file, { path: ['docs', 'a.md'] }); // file is a File or a Blob with a name
+```
+
+It draws Markdown, CSV and TSV tables with charts, JSON, Mermaid files, HTML (in a sandboxed frame), pictures, audio and video, and source text. `hljs` and `mermaid` are optional. Links in Markdown keep only `http(s)`, `mailto` and relative references unless you pass `allowedUriRegexp`. `host` is where the page tells the engine about its files and toolbar: [ENGINE.md](./ENGINE.md) lists every hook, and [examples/engine/index.html](./examples/engine/index.html) is a small working host.
 
 ```js
 import { buildTree, parseDelimited, splitFrontmatter, resolveLink } from '@patrick204nqh/doctree/core';

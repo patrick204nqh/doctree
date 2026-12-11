@@ -35,7 +35,7 @@ no account, no tracking. Network only for trusted-site links (see `engine/links.
 
 ## Conventions
 
-- Plain ES modules, no bundler, no runtime dependencies beyond `libs/`.
+- Plain ES modules, no bundler, no runtime dependencies beyond `libs/`. `engine/` imports only its own files and takes `marked`, `DOMPurify`, `hljs` and `mermaid` from its host (`createEngine({ libs })`); the package lists them as optional peers for documentation.
 - The extension never writes, uploads or deletes user files; rendered HTML is
   sanitized with DOMPurify.
 - User-facing changes append to `CHANGELOG.md` (Keep a Changelog, semver in

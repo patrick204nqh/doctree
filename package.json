@@ -1,17 +1,31 @@
 {
   "name": "@patrick204nqh/doctree",
   "version": "1.7.0",
-  "description": "A Chrome extension to read a local folder as a tree: Markdown, HTML, JSON, CSV and source files. The pure logic is published as @patrick204nqh/doctree/core",
+  "description": "Doctree: a Chrome extension to read a local folder as a tree, and the engine that draws its files (Markdown, tables and charts, JSON, diagrams, HTML, pictures) in any page",
+  "keywords": [
+    "markdown",
+    "viewer",
+    "csv",
+    "json",
+    "mermaid",
+    "chrome-extension",
+    "renderer"
+  ],
   "author": "patrick204nqh",
   "license": "MIT",
   "repository": "github:patrick204nqh/doctree",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
-    "./core": "./engine/core.js"
+    "./core": "./engine/core.js",
+    "./engine": "./engine/engine.js",
+    "./engine.css": "./engine/engine.css",
+    "./theme.css": "./engine/theme.css"
   },
   "files": [
-    "engine/core.js"
+    "engine"
   ],
   "publishConfig": {
     "access": "public"
@@ -23,6 +37,26 @@
   },
   "devDependencies": {
     "jsdom": "^29.1.1"
+  },
+  "peerDependencies": {
+    "marked": ">=13",
+    "dompurify": ">=3",
+    "highlight.js": ">=11",
+    "mermaid": ">=10"
+  },
+  "peerDependenciesMeta": {
+    "marked": {
+      "optional": true
+    },
+    "dompurify": {
+      "optional": true
+    },
+    "highlight.js": {
+      "optional": true
+    },
+    "mermaid": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=20.19"
