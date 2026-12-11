@@ -1,6 +1,6 @@
 # Doctree engine (draft spec)
 
-Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images and Markdown (`show`, `copy`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js` and the icons live in `engine/` too. Mermaid files, CSV and charts, HTML, media and the content CSS have not moved; the extension still runs its own `reader.js`. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
+Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images and Markdown (`show`, `copy`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js` and the icons live in `engine/` too. Mermaid files, CSV and charts, HTML, media and the content CSS have not moved; the extension's `viewer/host.js` wires the engine in, and `reader.js` hands it every file except CSV and TSV tables, `.mmd` diagrams, HTML and media. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
 
 The engine shows one file in one element. A host (the Chrome extension, Lookout's `WKWebView`) picks the file, the folder, the toolbar and the navigation. The engine holds no `chrome.*`, no `state.js` singleton and no fixed element id.
 
@@ -31,6 +31,7 @@ engine.dispose();    // revokes blob URLs, detaches listeners
 | `host.navigate(path, anchor)` | `followLink` -> `openPath` | a click on an internal link |
 | `host.isDark() -> boolean` | `isDark()` from `settings.js` | Mermaid theme |
 | `host.diskLink(path, anchor) -> string` | `diskLink` (uses `state.currentFolder.base`) | a block's Copy puts a pasteable path |
+| `host.onView(view)` (optional) | the toolbar code at the top of `renderFile` | the file's label, size, preview and copy kind, before a slow render |
 | `host.onMeta(text)` | `fileMetaEl.textContent` | the late "800 x 600" of an image |
 | `host.store` (optional `get` / `set`) | `pref` in `table.js` | a table's remembered filter, sort, columns |
 | `host.copy(text, html) -> Promise` (optional) | `navigator.clipboard` | hosts where the clipboard API is not available |

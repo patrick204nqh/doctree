@@ -131,7 +131,8 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 | `nav.js` | Back and Forward buttons |
 | `palette.js` | Quick open and recent files |
 | `outline.js` | Outline panel |
-| `reader.js` | Navigation, Markdown, code and HTML rendering, reload on change |
+| `host.js` | The engine's host: folder lookups, toolbar updates, the engine instance |
+| `reader.js` | Navigation, reload on change; draws CSV tables, diagrams, HTML and media itself and hands every other file to the engine |
 | `table.js` | CSV and TSV tables: filter, columns, sort, pages, row flags |
 | `chart.js` | Draws a table column's counts as bars, columns, a line or a donut |
 | `chart-png.js` | Draws the same chart onto a canvas for Copy image and Save PNG |

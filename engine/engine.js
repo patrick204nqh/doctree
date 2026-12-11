@@ -10,7 +10,7 @@
  *                     a missing hljs shows code unhighlighted and a missing mermaid leaves a Mermaid fence as code.
  *   host              what only the host knows (all optional): resolveLink(path, href), resolveUrl(href),
  *                     readRelative(path, ref), navigate(path, anchor), diskLink(path, anchor), isDark(),
- *                     onMeta(text), copy(text, html).
+ *                     onView(view) before a file is drawn, onMeta(text) when its size is known later, copy(text, html).
  *   allowedUriRegexp  DOMPurify's ALLOWED_URI_REGEXP for Markdown; SAFE_URI by default.
  *   linkCards         false (default), true or { sites }: marks trusted-site links and shows hover cards read from
  *                     those sites. The engine's only network use.
@@ -72,6 +72,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       fill: false,
       copy: image && info.ext !== 'svg' ? 'image' : 'text',
     };
+    host.onView?.(view); // the host's toolbar can change before a slow render
     if (image) {
       const dims = await renderImage(doc, target, file, info);
       if (dims) view.meta = [info.label, dims, formatSize(file.size)].join(' · ');

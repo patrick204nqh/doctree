@@ -321,3 +321,11 @@ test('without hljs code shows as plain text', async () => {
   await engine.show(target, file('run.rb', 'puts 1'));
   assert.equal(target.querySelector('code').innerHTML, 'puts 1');
 });
+
+test('the host hears about the file before it is drawn', async () => {
+  const seen = [];
+  const { target, engine } = setup({ onView: (v) => seen.push([v.label, v.canPreview, target.children.length]) });
+  await engine.show(target, file('a.json', '{"a":1}'));
+  assert.deepEqual(seen, [['JSON', true, 0]]);
+  assert.ok(target.querySelector('.json-tree'));
+});
