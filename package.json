@@ -40,7 +40,7 @@
     "package": "rm -f doctree.zip && zip -r doctree.zip manifest.json background content viewer engine libs icons LICENSE THIRD_PARTY_NOTICES -x '*.DS_Store'"
   },
   "devDependencies": {
-    "jsdom": "^29.1.1"
+    "jsdom": "^31.0.1"
   },
   "peerDependencies": {
     "marked": ">=13",
