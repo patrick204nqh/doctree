@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Package: `viewer/core.js` is published as `@patrick204nqh/doctree/core` (tree building, CSV and JSON parsing, front matter, link resolution). The extension is unchanged.
+## 1.7.0 — 2026-12-11
+
+- Package: `engine/core.js` is published as `@patrick204nqh/doctree/core` (tree building, CSV and JSON parsing, front matter, link resolution). Releases to npm run from a `v*` tag; see `RELEASING.md`.
+- The viewer draws Markdown, JSON, images and source through the new `engine/` module (`ENGINE.md`). The engine is not published yet.
 
 ## 1.6.0 — 2026-12-11
 
