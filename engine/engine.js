@@ -69,6 +69,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
   /** Show `file` (a Blob with a name) in `target`; `path` is its path in the host's folder. Resolves when it is on screen. */
   async function show(target, file, { raw = false, path = [] } = {}) {
     dispose();
+    target.classList.add('doctree'); // engine.css styles what is under it
     const id = seq;
     const doc = target.ownerDocument;
     const info = fileInfo(file.name);

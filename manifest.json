@@ -56,6 +56,8 @@
         "engine/emoji.js",
         "engine/engine.js",
         "engine/icons/*.svg",
+        "engine/theme.css",
+        "engine/engine.css",
         "viewer/viewer.css",
         "viewer/theme.js",
         "libs/marked.min.js",

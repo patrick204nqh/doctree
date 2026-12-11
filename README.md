@@ -117,7 +117,7 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 
 ## Develop
 
-`engine/` is the part that shows a file in an element and can be reused: `core.js` holds the pure logic (tree building, search, link resolution, file types, JSON and CSV parsing, front matter, heading ids, recent files, hash paths) with no DOM, so Node can test it (`npm test`), and `engine.js` renders a file into an element for a host to drive (see [ENGINE.md](./ENGINE.md)). `table.js` (CSV and TSV tables: filter, columns, sort, pages, row flags, charts), `chart.js` and `chart-png.js` (the chart as SVG and as a PNG for Copy image and Save PNG) live there too. The rest of `viewer/` is the extension's own plain ES modules with no build step, one per feature:
+`engine/` is the part that shows a file in an element and can be reused: `core.js` holds the pure logic (tree building, search, link resolution, file types, JSON and CSV parsing, front matter, heading ids, recent files, hash paths) with no DOM, so Node can test it (`npm test`), and `engine.js` renders a file into an element for a host to drive (see [ENGINE.md](./ENGINE.md)). `table.js` (CSV and TSV tables: filter, columns, sort, pages, row flags, charts), `chart.js` and `chart-png.js` (the chart as SVG and as a PNG for Copy image and Save PNG) live there too, with `engine.css` and `theme.css`, the look of what the engine draws. The rest of `viewer/` is the extension's own plain ES modules with no build step, one per feature:
 
 | File | Owns |
 |------|------|

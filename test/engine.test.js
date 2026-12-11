@@ -580,3 +580,10 @@ test('mp3 and mp4 play in the browser player from an object URL; Raw and Copy do
   await engine.copy();
   assert.deepEqual(sent, []);
 });
+
+test('the target gets the doctree class that engine.css styles', async () => {
+  const { target, engine } = setup();
+  assert.equal(target.classList.contains('doctree'), false);
+  await engine.show(target, file('a.txt', 'x'));
+  assert.equal(target.classList.contains('doctree'), true);
+});
