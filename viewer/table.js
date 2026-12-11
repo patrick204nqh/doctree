@@ -9,7 +9,7 @@
  * file for the session, so a reload after the file changes puts you back where you were.
  */
 import { bodyEl, copyContentBtn, state, pref } from './state.js';
-import { parseDelimited, tableView, toDelimited, rowKey, columnStats, asNumber, binIndex } from './core.js';
+import { parseDelimited, tableView, toDelimited, rowKey, columnStats, asNumber, binIndex } from '../engine/core.js';
 import { flash, setupMenu } from './dom.js';
 import { drawBars, drawPlot, drawDonut, describe } from './chart.js';
 import { chartToCanvas } from './chart-png.js';

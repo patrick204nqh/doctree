@@ -2,7 +2,7 @@
 
 Chrome extension (Manifest V3) to read a local folder in the browser: file tree on
 the left, file on the right. Markdown, HTML, JSON, CSV, source files and images. Read-only,
-no account, no tracking. Network only for trusted-site links (see `viewer/links.js`).
+no account, no tracking. Network only for trusted-site links (see `engine/links.js`).
 
 ## Layout
 
@@ -10,7 +10,8 @@ no account, no tracking. Network only for trusted-site links (see `viewer/links.
 |---|---|
 | `background/service_worker.js` | Extension lifecycle, folder access, messaging |
 | `content/content_script.js` | In-page glue |
-| `viewer/` | Viewer app: `html-frame.html` runs in a sandboxed frame |
+| `engine/` | Shows one file in one element for a host to drive (`engine.js`), plus the pure logic (`core.js`), link cards and emoji icons; no `chrome.*`, no page globals. Published as `@patrick204nqh/doctree`; spec in `ENGINE.md` |
+| `viewer/` | The extension's viewer app, the engine's host: `html-frame.html` runs in a sandboxed frame |
 | `libs/` | Vendored third-party minified JS; each carries its `*.LICENSE*` file here — keep them |
 | `icons/`, `brand/` | Icons and brand assets |
 | `docs/screenshots/` | README screenshots |

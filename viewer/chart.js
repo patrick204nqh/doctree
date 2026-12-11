@@ -6,7 +6,7 @@
  * A point is { label, n, share, pick }: its name, its count, its share of the filled rows (0 to 1) and
  * whatever the caller wants handed back when the point is picked.
  */
-import { niceTicks } from './core.js';
+import { niceTicks } from '../engine/core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const html = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };

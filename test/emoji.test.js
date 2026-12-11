@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { ICONS, shortcode } from '../viewer/emoji.js';
+import { ICONS, shortcode } from '../engine/emoji.js';
 
 test('every icon name points at a bundled SVG', () => {
   for (const [name, [file]] of Object.entries(ICONS)) {
-    assert.ok(existsSync(new URL(`../viewer/icons/${file}.svg`, import.meta.url)), name);
+    assert.ok(existsSync(new URL(`../engine/icons/${file}.svg`, import.meta.url)), name);
   }
 });
 

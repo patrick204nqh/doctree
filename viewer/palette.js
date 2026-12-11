@@ -3,7 +3,7 @@
  * Quick open: search every file by path; with an empty search, list the files opened last.
  */
 import { state, pref, quickBtn, MAC } from './state.js';
-import { searchFiles, pushRecent, recentFiles } from './core.js';
+import { searchFiles, pushRecent, recentFiles } from '../engine/core.js';
 import { openPath } from './reader.js';
 
 const RECENT_MAX = 8;

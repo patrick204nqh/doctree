@@ -117,7 +117,7 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 
 ## Develop
 
-`viewer/core.js` holds the pure logic (tree building, search, link resolution, file types, JSON and CSV parsing, front matter, heading ids, recent files, hash paths) with no DOM, so Node can test it: `npm test`. The rest of `viewer/` is plain ES modules with no build step, one per feature:
+`engine/` is the part that shows a file in an element and can be reused: `core.js` holds the pure logic (tree building, search, link resolution, file types, JSON and CSV parsing, front matter, heading ids, recent files, hash paths) with no DOM, so Node can test it (`npm test`), and `engine.js` renders a file into an element for a host to drive (see [ENGINE.md](./ENGINE.md)). The rest of `viewer/` is the extension's own plain ES modules with no build step, one per feature:
 
 | File | Owns |
 |------|------|
@@ -141,13 +141,13 @@ Check the DOM code by loading the extension unpacked. `npm run package` builds `
 
 ### Use the logic as a package
 
-`@patrick204nqh/doctree/core` is `viewer/core.js` on its own: pure ES module, no DOM, no dependencies.
+`@patrick204nqh/doctree/core` is `engine/core.js` on its own: pure ES module, no DOM, no dependencies.
 
 ```js
 import { buildTree, parseDelimited, splitFrontmatter, resolveLink } from '@patrick204nqh/doctree/core';
 ```
 
-`buildTree` takes a File System Access directory handle (or anything shaped like one). `PURIFY_CONFIG` is the extension's own DOMPurify policy and allows `file:` and `chrome-extension:` links; do not reuse it for web content.
+`buildTree` takes a File System Access directory handle (or anything shaped like one).
 
 ## Contributing
 

@@ -5,18 +5,26 @@
  */
 import { state, bodyEl, fileNameEl, fileMetaEl, modeSwitch, previewBtn, rawBtn, contentWrapper, copyGroup, copyContentBtn } from './state.js';
 import {
-  isRelativeLink, resolveLink, resolvePathArray, splitFrontmatter, resolveUrl, escapeAttr, PURIFY_CONFIG, isHexColor,
+  isRelativeLink, resolveLink, resolvePathArray, splitFrontmatter, resolveUrl, escapeAttr, isHexColor,
   hashToPath, pathToHash, fileInfo, formatSize, prettyJson, stampOf, IMAGE_EXTS, MEDIA_TAGS, svgSize,
-} from './core.js';
+} from '../engine/core.js';
 import { flash } from './dom.js';
 import { renderTable } from './table.js';
 import { buildToc } from './outline.js';
 import { renderCrumbs } from './crumbs.js';
 import { highlightActiveByPath } from './tree.js';
 import { rememberRecent } from './palette.js';
-import { isDark } from './settings.js';
-import { decorateLinks } from './links.js';
-import { emojify } from './emoji.js';
+import { isDark, getSites } from './settings.js';
+import { decorateLinks, attachLinkCards } from '../engine/links.js';
+import { emojify } from '../engine/emoji.js';
+
+/** DOMPurify options for rendered Markdown: scripts, handlers, javascript: URLs, <style> and <form> go. file: and chrome-extension: links stay, which single-file mode writes for relative images and links. */
+const PURIFY_CONFIG = {
+  ADD_ATTR: ['target'],
+  FORBID_TAGS: ['style', 'form'],
+  ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|file|blob|chrome-extension):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+};
+attachLinkCards(bodyEl);
 
 const TEXT_CAP = 256 * 1024; // bytes shown before "Show all"
 const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (JSON, Mermaid); highlighting stops at twice this
@@ -286,7 +294,7 @@ async function renderMarkdown(markdown, { mode, baseDir }) {
 
   const { fields, body } = splitFrontmatter(markdown);
   bodyEl.innerHTML = DOMPurify.sanitize(marked.parse(body, { renderer, gfm: true, breaks: false }), PURIFY_CONFIG);
-  decorateLinks(bodyEl);
+  decorateLinks(bodyEl, { resolveLink: (href) => resolveLink(state.allFiles, state.currentPath, href), sites: getSites() });
   emojify(bodyEl);
   // `#E600E6` in inline code gets a swatch of that color (CSSOM, so no inline style reaches the sanitizer)
   bodyEl.querySelectorAll('code').forEach((el) => {
