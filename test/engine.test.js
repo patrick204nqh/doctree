@@ -84,15 +84,12 @@ test('JSON over 1 MB is not formatted and has no preview', async () => {
   assert.equal(target.querySelector('.json-tree'), null);
 });
 
-test('source is highlighted by its extension; a type with no preview yet shows as text', async () => {
+test('source is highlighted by its extension and has no preview', async () => {
   const { target, engine } = setup();
-  let view = await engine.show(target, file('run.rb', 'def x; end'));
+  const view = await engine.show(target, file('run.rb', 'def x; end'));
   assert.equal(view.label, 'Ruby');
   assert.equal(view.canPreview, false);
   assert.ok(target.querySelector('code [class^="hljs-"]'));
-  view = await engine.show(target, file('song.mp3', 'ID3'));
-  assert.equal(view.canPreview, false); // audio and video are not moved yet
-  assert.equal(target.querySelector('code').textContent, 'ID3');
 });
 
 test('text past 256 KB shows the first part and a Show all button', async () => {
@@ -559,4 +556,27 @@ test("the extension's sandbox page holds the same two shim functions as the engi
   const page = readFileSync(new URL('../viewer/html-frame.html', import.meta.url), 'utf8');
   assert.ok(page.includes(String(storageShim)));
   assert.ok(page.includes(String(interceptLinks)));
+});
+
+/* ── Audio and video ──────────────────────────────────────────────────── */
+
+test('mp3 and mp4 play in the browser player from an object URL; Raw and Copy do nothing', async () => {
+  const sent = [];
+  const before = made.length;
+  const { target, engine } = setup({ copy: async (t) => sent.push(t) });
+  let view = await engine.show(target, new File([new Uint8Array(2048)], 'a.mp3'));
+  assert.deepEqual([view.label, view.canPreview, view.copy], ['MP3', false, 'none']);
+  const audio = target.querySelector('audio.picture');
+  assert.equal(audio.controls, true);
+  assert.equal(audio.preload, 'metadata');
+  assert.equal(audio.getAttribute('src'), `blob:test/${before + 1}`);
+
+  view = await engine.show(target, new File([new Uint8Array(10)], 'v.mp4'), { raw: true });
+  assert.ok(view.raw);
+  assert.ok(target.querySelector('video.picture'));
+  assert.equal(target.querySelector('code'), null);
+  assert.ok(revoked.includes(`blob:test/${before + 1}`)); // the first player's URL went with it
+
+  await engine.copy();
+  assert.deepEqual(sent, []);
 });

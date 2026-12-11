@@ -48,7 +48,7 @@ function onView(view) {
   previewBtn.setAttribute('aria-pressed', String(!view.raw));
   rawBtn.setAttribute('aria-pressed', String(view.raw));
   contentWrapper.classList.toggle('fill', view.fill);
-  copyContentBtn.disabled = false;
+  copyContentBtn.disabled = view.copy === 'none';
   copyContentBtn.title = { image: 'Copy the image', table: 'Copy the matching rows (visible columns), every page' }[view.copy] ?? "Copy the file's text";
 }
 

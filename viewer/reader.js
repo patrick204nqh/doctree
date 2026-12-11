@@ -1,10 +1,10 @@
 /**
  * reader.js
  * Opens a file and shows it: navigation (history, deep links) and reload when the file changes on disk. The engine
- * (host.js) draws every file except audio and video, which the reader puts in the browser's own player.
+ * (host.js) draws every file.
  */
-import { state, bodyEl, fileNameEl, fileMetaEl, modeSwitch, previewBtn, rawBtn, contentWrapper, copyGroup, copyContentBtn } from './state.js';
-import { resolveUrl, hashToPath, pathToHash, fileInfo, formatSize, stampOf, MEDIA_TAGS } from '../engine/core.js';
+import { state, bodyEl, fileNameEl, fileMetaEl, previewBtn, rawBtn, contentWrapper, copyGroup } from './state.js';
+import { resolveUrl, hashToPath, pathToHash, stampOf } from '../engine/core.js';
 import { buildToc } from './outline.js';
 import { renderCrumbs } from './crumbs.js';
 import { highlightActiveByPath } from './tree.js';
@@ -12,9 +12,7 @@ import { rememberRecent } from './palette.js';
 import { engine, host, navigateToHandle } from './host.js';
 
 const RELOAD_CHECK_MS = 2000;
-let blobUrls = []; // object URLs to revoke on next file load
 let rawPath = null; // path of the file the reader switched to its raw text
-let engineShown = false; // the open file was drawn by the engine
 let removed = false; // the open file is gone from disk; its last copy stays on screen
 const leftAt = new Map(); // hash of a file → scroll position when the reader left it, so Back lands where they were
 
@@ -68,7 +66,6 @@ setInterval(async () => {
 /* ── Load a file ────────────────────────────────────────────────────────── */
 async function loadFileHandle(handle, pathArr) {
   removed = false;
-  revokeBlobUrls();
   engine.dispose();
 
   try {
@@ -79,7 +76,8 @@ async function loadFileHandle(handle, pathArr) {
     copyGroup.hidden = false;
     setTitle(handle.name);
     renderCrumbs();
-    await renderFile(file, fileInfo(handle.name), pathArr);
+    await engine.show(bodyEl, file, { raw: rawPath === pathArr.join('/'), path: pathArr });
+    buildToc();
   } catch (err) {
     console.error('[Doctree] loadFileHandle:', err);
     bodyEl.textContent = 'Could not read the file: ' + err.message;
@@ -101,32 +99,8 @@ previewBtn.addEventListener('click', () => setRaw(false));
 rawBtn.addEventListener('click', () => setRaw(true));
 
 /** The open file on the clipboard: a picture as an image, a table as the rows shown, anything else as its text on disk. */
-export async function copyCurrent() {
-  if (engineShown) return engine.copy();
-  return navigator.clipboard.writeText(await (await state.currentHandle.getFile()).text());
-}
-
-async function renderFile(file, info, pathArr) {
-  const raw = rawPath === pathArr.join('/');
-  const media = Object.hasOwn(MEDIA_TAGS, info.ext);
-  engineShown = !media;
-
-  if (!media) {
-    await engine.show(bodyEl, file, { raw, path: pathArr });
-    buildToc();
-    return;
-  }
-
-  fileMetaEl.textContent = `${info.label} · ${formatSize(file.size)}`;
-  fileMetaEl.hidden = false;
-  modeSwitch.hidden = true;
-  previewBtn.setAttribute('aria-pressed', String(!raw));
-  rawBtn.setAttribute('aria-pressed', String(raw));
-  contentWrapper.classList.remove('fill');
-  copyContentBtn.disabled = true;
-  copyContentBtn.title = "Copy the file's text";
-  renderMedia(file, info);
-  buildToc();
+export function copyCurrent() {
+  return engine.copy();
 }
 
 /** Single-file mode: the content script left the raw text in chrome.storage.local. */
@@ -163,25 +137,7 @@ export function loadFromStorage(url) {
   });
 }
 
-/* ── Render ─────────────────────────────────────────────────────────────── */
-/** An mp3 or mp4 in the browser's own player; the file is streamed from its blob URL, never read into memory. */
-function renderMedia(file, info) {
-  const el = document.createElement(MEDIA_TAGS[info.ext]);
-  el.className = 'picture';
-  el.controls = true;
-  el.preload = 'metadata';
-  const url = URL.createObjectURL(file);
-  blobUrls.push(url);
-  el.src = url;
-  bodyEl.replaceChildren(el);
-}
-
 export function setTitle(name) {
   fileNameEl.textContent = name;
   document.title = name + ' — Doctree';
-}
-
-function revokeBlobUrls() {
-  blobUrls.forEach(URL.revokeObjectURL, URL);
-  blobUrls = [];
 }

@@ -132,7 +132,7 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 | `palette.js` | Quick open and recent files |
 | `outline.js` | Outline panel |
 | `host.js` | The engine's host: folder lookups, toolbar updates, the engine instance |
-| `reader.js` | Navigation, reload on change; plays audio and video itself and hands every other file to the engine |
+| `reader.js` | Navigation and reload on change; hands every file to the engine |
 | `html-frame.html` | Sandboxed page that runs an opened HTML file (declared under `sandbox` in the manifest); the engine sends it the file |
 
 Check the DOM code by loading the extension unpacked. `npm run package` builds `doctree.zip` (the files the extension needs, no tests or brand assets) for the Chrome Web Store; the listing text and permission justifications are in [store/listing.md](./store/listing.md).

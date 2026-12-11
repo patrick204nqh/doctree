@@ -3,8 +3,8 @@
  * Shows one file in one element. A host picks the file and owns the folder, the toolbar and the
  * navigation; see ENGINE.md. No browser-extension APIs, no state shared across engines, no fixed element ids.
  *
- * Moved so far: source and plain text, JSON and JSONL, images, Markdown, CSV and TSV tables, Mermaid files, HTML. Any
- * other type shows as text.
+ * Draws Markdown, CSV and TSV tables, JSON and JSONL, Mermaid files, HTML, images, audio and video, and source and plain
+ * text; any other type shows as text.
  *
  * createEngine({ libs, host, allowedUriRegexp, linkCards, htmlFrameUrl })
  *   libs              { hljs, marked, DOMPurify, mermaid }: hljs, marked and DOMPurify are needed for what they show;
@@ -23,7 +23,7 @@
  *                     two scripts from frame-shim.js added; srcdoc inherits the embedding page's CSP.
  */
 import {
-  fileInfo, formatSize, prettyJson, IMAGE_EXTS, svgSize, splitFrontmatter, escapeAttr, isRelativeLink, isHexColor, DEFAULT_SITES,
+  fileInfo, formatSize, prettyJson, IMAGE_EXTS, MEDIA_TAGS, svgSize, splitFrontmatter, escapeAttr, isRelativeLink, isHexColor, DEFAULT_SITES,
 } from './core.js';
 import { decorateLinks, attachLinkCards } from './links.js';
 import { emojify } from './emoji.js';
@@ -76,6 +76,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= (delim ? TABLE_CAP : FORMAT_CAP))
       && !(DIAGRAM.has(info.ext) && !libs.mermaid); // a diagram needs mermaid
     const image = IMAGE_EXTS.has(info.ext) && !(info.ext === 'svg' && raw);
+    const media = Object.hasOwn(MEDIA_TAGS, info.ext); // audio and video have no text to show or copy, so Raw changes nothing
     current = { file, ext: info.ext, path, target, tableCopy: null };
     off = attach(target);
 
@@ -85,10 +86,12 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       canPreview,
       raw,
       fill: info.ext === 'html' && canPreview && !raw, // a page fills the whole area
-      copy: image && info.ext !== 'svg' ? 'image' : delim && canPreview && !raw ? 'table' : 'text',
+      copy: media ? 'none' : image && info.ext !== 'svg' ? 'image' : delim && canPreview && !raw ? 'table' : 'text',
     };
     host.onView?.(view); // the host's toolbar can change before a slow render
-    if (image) {
+    if (media) {
+      renderMedia(doc, target, file, info);
+    } else if (image) {
       const dims = await renderImage(doc, target, file, info);
       if (dims) view.meta = [info.label, dims, formatSize(file.size)].join(' · ');
     } else if (canPreview && !raw) {
@@ -110,7 +113,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
 
   /** What the toolbar Copy does for the open file: a picture as an image, a table as the rows shown, anything else as its text. */
   async function copy() {
-    if (!current) return;
+    if (!current || Object.hasOwn(MEDIA_TAGS, current.ext)) return;
     if (current.tableCopy) return writeText(current.tableCopy());
     const { file, ext } = current;
     if (!IMAGE_EXTS.has(ext) || ext === 'svg') return writeText(await file.text());
@@ -425,6 +428,18 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     if (info.ext === 'svg') return svgSize(await file.text());
     img.addEventListener('load', () => img.isConnected && host.onMeta?.([info.label, `${img.naturalWidth} × ${img.naturalHeight}`, formatSize(file.size)].join(' · ')), { once: true });
     return null;
+  }
+
+  /** An mp3 or mp4 in the browser's own player; the file is streamed from its object URL, never read into memory. */
+  function renderMedia(doc, target, file, info) {
+    const el = doc.createElement(MEDIA_TAGS[info.ext]);
+    el.className = 'picture';
+    el.controls = true;
+    el.preload = 'metadata';
+    const url = URL.createObjectURL(file);
+    blobUrls.push(url);
+    el.src = url;
+    target.replaceChildren(el);
   }
 
   async function renderText(doc, target, file, lang, id) {
