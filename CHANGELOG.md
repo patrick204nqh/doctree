@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.9.0 — 2026-12-11
+
+- Package: now ships `libs/` (`marked`, `DOMPurify`, `highlight.js`, `mermaid`, with their licenses) and `THIRD_PARTY_NOTICES`, so a host of the engine has the libraries it was tested with. Load them with `<script src>` from `@patrick204nqh/doctree/libs/*`.
+
 ## 1.8.0 — 2026-12-11
 
 - Package: `@patrick204nqh/doctree/engine` draws one file in one element, in any page: Markdown, CSV and TSV tables with charts, JSON, Mermaid, HTML in a sandboxed frame, pictures, audio and video, and source text. The page passes its libraries (`marked`, `DOMPurify`, and optionally `highlight.js` and `mermaid`) and a `host` object that tells the engine about its files and toolbar. `@patrick204nqh/doctree/engine.css` and `@patrick204nqh/doctree/theme.css` style it. See `ENGINE.md` and `examples/engine/index.html`.
