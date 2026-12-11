@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { createEngine } from '../engine/engine.js';
+import { storageShim, interceptLinks } from '../engine/frame-shim.js';
 
 // libs/*.min.js are UMD and the package is "type": "module", so evaluate each one by hand
 const umd = (name, ...args) => {
@@ -89,9 +90,9 @@ test('source is highlighted by its extension; a type with no preview yet shows a
   assert.equal(view.label, 'Ruby');
   assert.equal(view.canPreview, false);
   assert.ok(target.querySelector('code [class^="hljs-"]'));
-  view = await engine.show(target, file('flow.mmd', 'graph TD'));
-  assert.equal(view.canPreview, false); // a Mermaid file is not moved yet
-  assert.equal(target.querySelector('code').textContent, 'graph TD');
+  view = await engine.show(target, file('song.mp3', 'ID3'));
+  assert.equal(view.canPreview, false); // audio and video are not moved yet
+  assert.equal(target.querySelector('code').textContent, 'ID3');
 });
 
 test('text past 256 KB shows the first part and a Show all button', async () => {
@@ -459,4 +460,103 @@ test('focusFilter puts the cursor in the table filter and says whether there is 
   assert.equal(target.ownerDocument.activeElement, target.querySelector('.table-bar input'));
   await engine.show(target, file('a.json', '{}'));
   assert.equal(engine.focusFilter(), false);
+});
+
+/* ── Mermaid files and HTML ───────────────────────────────────────────── */
+
+const fakeMermaid = () => {
+  const calls = [];
+  return { calls, initialize: (o) => calls.push(['init', o.theme, o.securityLevel]), run: async ({ nodes }) => calls.push(['run', nodes.length]) };
+};
+
+test('a .mmd file is one diagram, drawn in the host theme; without mermaid it is text', async () => {
+  const mermaid = fakeMermaid();
+  let { target, engine } = setup({ isDark: () => true }, { libs: { mermaid } });
+  const view = await engine.show(target, file('flow.mmd', 'graph TD\n a-->b\n'));
+  assert.equal(view.label, 'Mermaid');
+  assert.ok(view.canPreview);
+  assert.equal(target.querySelector('.mermaid').textContent, 'graph TD\n a-->b\n');
+  assert.deepEqual(mermaid.calls, [['init', 'dark', 'strict'], ['run', 1]]);
+
+  const raw = await engine.show(target, file('flow.mmd', 'graph TD'), { raw: true });
+  assert.ok(raw.canPreview && raw.raw);
+  assert.equal(target.querySelector('.mermaid'), null);
+
+  ({ target, engine } = setup());
+  const plain = await engine.show(target, file('flow.mermaid', 'graph TD'));
+  assert.equal(plain.canPreview, false);
+  assert.equal(target.querySelector('code').textContent, 'graph TD');
+});
+
+const PAGE = '<html><head><link rel="stylesheet" href="s.css"><link rel="stylesheet" href="https://x.test/w.css"></head>'
+  + '<body><p>hi</p><script src="a.js"></script><script src="gone.js"></script><img src="i.png"></body></html>';
+const siblings = { 's.css': 'p{color:red}', 'a.js': 'console.log("</script>")', 'i.png': 'PNG' };
+const readRelative = async (path, ref) => (ref in siblings ? new Blob([siblings[ref]]) : null);
+
+test('an HTML file goes into a sandboxed frame as its srcdoc, with its siblings inlined and the shims added', async () => {
+  const { target, engine } = setup({ readRelative });
+  const view = await engine.show(target, file('r.html', PAGE), { path: ['r', 'r.html'] });
+  assert.ok(view.canPreview && view.fill);
+  const frame = target.querySelector('iframe.html-frame');
+  assert.equal(frame.title, 'r.html');
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+  assert.equal(frame.hasAttribute('src'), false);
+  const html = frame.getAttribute('srcdoc');
+  assert.ok(html.startsWith('<!DOCTYPE html>'));
+  assert.ok(html.indexOf(`(${storageShim})()`) < html.indexOf('<p>hi</p>')); // storage first, so the page can use it
+  assert.ok(html.indexOf(`(${interceptLinks})()`) > html.indexOf('<p>hi</p>'));
+  assert.match(html, /<style>p\{color:red\}<\/style>/);
+  assert.match(html, /<script>console\.log\("<\\\/script>"\)<\/script>/); // the closing tag inside a script cannot end it
+  assert.match(html, /<img src="data:[^"]*;base64,/);
+  assert.match(html, /href="https:\/\/x\.test\/w\.css"/); // a web stylesheet stays a link
+  assert.match(html, /<script src="gone\.js">/); // so does one the host cannot find
+
+  const raw = await engine.show(target, file('r.html', PAGE), { raw: true });
+  assert.equal(raw.fill, false);
+  assert.equal(target.querySelector('iframe'), null);
+  assert.equal(target.querySelector('code').textContent, PAGE);
+});
+
+test('with htmlFrameUrl the page is loaded and sent the file as text; its links go to the host', async () => {
+  const opened = [];
+  const host = { readRelative, resolveLink: (path, href) => (href === 'b.md' ? { path: ['r', 'b.md'] } : null), navigate: (p) => opened.push(p) };
+  const { target, engine } = setup(host, { htmlFrameUrl: 'html-frame.html' });
+  await engine.show(target, file('r.html', PAGE), { path: ['r', 'r.html'] });
+  const frame = target.querySelector('iframe');
+  assert.equal(frame.getAttribute('src'), 'html-frame.html');
+  assert.equal(frame.hasAttribute('srcdoc'), false);
+  const sent = [];
+  frame.contentWindow.postMessage = (m) => sent.push(m);
+  frame.dispatchEvent(new target.ownerDocument.defaultView.Event('load'));
+  assert.equal(sent.length, 1);
+  assert.ok(!sent[0].includes('(function storageShim') && !sent[0].includes('interceptLinks')); // the sandbox page brings the shims
+
+  const win = target.ownerDocument.defaultView;
+  const post = (data, source) => win.dispatchEvent(new win.MessageEvent('message', { data, source }));
+  post({ link: 'b.md' }, frame.contentWindow);
+  post({ link: 'https://x.test' }, frame.contentWindow); // not relative
+  post({ link: 'b.md' }, null); // not from the frame
+  assert.deepEqual(opened, [['r', 'b.md']]);
+  engine.dispose();
+  post({ link: 'b.md' }, frame.contentWindow);
+  assert.equal(opened.length, 1); // no listener left
+});
+
+test('an HTML show that another show replaced leaves no frame behind', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { target, engine } = setup({ readRelative: () => gate });
+  const first = engine.show(target, file('r.html', PAGE), { path: ['r', 'r.html'] });
+  await settle();
+  await engine.show(target, file('a.json', '{}'));
+  release(new Blob(['x']));
+  await first;
+  assert.equal(target.querySelector('iframe'), null);
+  assert.ok(target.querySelector('.json-tree'));
+});
+
+test("the extension's sandbox page holds the same two shim functions as the engine", () => {
+  const page = readFileSync(new URL('../viewer/html-frame.html', import.meta.url), 'utf8');
+  assert.ok(page.includes(String(storageShim)));
+  assert.ok(page.includes(String(interceptLinks)));
 });

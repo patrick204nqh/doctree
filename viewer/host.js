@@ -70,4 +70,5 @@ export const engine = createEngine({
   host,
   allowedUriRegexp: EXTENSION_URI,
   linkCards: { sites: () => getSites() },
+  htmlFrameUrl: 'html-frame.html', // the manifest's sandbox page, next to viewer.html
 });
