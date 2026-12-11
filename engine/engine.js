@@ -1,0 +1,452 @@
+/**
+ * engine.js
+ * Shows one file in one element. A host picks the file and owns the folder, the toolbar and the
+ * navigation; see ENGINE.md. No browser-extension APIs, no state shared across engines, no fixed element ids.
+ *
+ * Moved so far: source and plain text, JSON and JSONL, images, Markdown. Any other type shows as text.
+ *
+ * createEngine({ libs, host, allowedUriRegexp, linkCards })
+ *   libs              { hljs, marked, DOMPurify, mermaid }: hljs, marked and DOMPurify are needed for what they show;
+ *                     a missing hljs shows code unhighlighted and a missing mermaid leaves a Mermaid fence as code.
+ *   host              what only the host knows (all optional): resolveLink(path, href), resolveUrl(href),
+ *                     readRelative(path, ref), navigate(path, anchor), diskLink(path, anchor), isDark(),
+ *                     onMeta(text), copy(text, html).
+ *   allowedUriRegexp  DOMPurify's ALLOWED_URI_REGEXP for Markdown; SAFE_URI by default.
+ *   linkCards         false (default), true or { sites }: marks trusted-site links and shows hover cards read from
+ *                     those sites. The engine's only network use.
+ */
+import {
+  fileInfo, formatSize, prettyJson, IMAGE_EXTS, svgSize, splitFrontmatter, escapeAttr, isRelativeLink, isHexColor, DEFAULT_SITES,
+} from './core.js';
+import { decorateLinks, attachLinkCards } from './links.js';
+import { emojify } from './emoji.js';
+
+const TEXT_CAP = 256 * 1024; // bytes shown before "Show all"
+const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (JSON); highlighting stops at twice this
+const JSON_NODE_CAP = 20000; // tree rows built before falling back to the indented text
+const PREVIEW = new Set(['md', 'svg', 'json', 'jsonl']); // types with a preview; the others show their text
+const UNCAPPED = new Set(['md', 'svg']); // previewed at any size
+
+/** Links Markdown may keep: web links, mail and relative references. Not file:, blob: or chrome-extension:. */
+export const SAFE_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+
+export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, linkCards = false }) {
+  let blobUrls = []; // object URLs to revoke on the next file
+  let current = null; // { file, ext, path } of the open file, for copy and links
+  let off = null; // removes the listeners of the open target
+  let seq = 0; // a show is stale once another show or dispose has run
+
+  function dispose() {
+    seq++;
+    blobUrls.forEach(URL.revokeObjectURL, URL);
+    blobUrls = [];
+    off?.();
+    off = null;
+    current = null;
+  }
+
+  const writeText = (text) => (host.copy ? host.copy(text) : navigator.clipboard.writeText(text));
+  const writeRich = (text, html) => (host.copy
+    ? host.copy(text, html)
+    : navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob([text], { type: 'text/plain' }),
+      'text/html': new Blob([html], { type: 'text/html' }),
+    })]));
+
+  /** Show `file` (a Blob with a name) in `target`; `path` is its path in the host's folder. Resolves when it is on screen. */
+  async function show(target, file, { raw = false, path = [] } = {}) {
+    dispose();
+    const id = seq;
+    const doc = target.ownerDocument;
+    const info = fileInfo(file.name);
+    const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= FORMAT_CAP);
+    const image = IMAGE_EXTS.has(info.ext) && !(info.ext === 'svg' && raw);
+    current = { file, ext: info.ext, path };
+    off = attach(target);
+
+    const view = {
+      label: info.label,
+      meta: `${info.label} · ${formatSize(file.size)}`,
+      canPreview,
+      raw,
+      fill: false,
+      copy: image && info.ext !== 'svg' ? 'image' : 'text',
+    };
+    if (image) {
+      const dims = await renderImage(doc, target, file, info);
+      if (dims) view.meta = [info.label, dims, formatSize(file.size)].join(' · ');
+    } else if (canPreview && !raw) {
+      const text = await file.text();
+      if (id !== seq) return view;
+      if (info.ext === 'md') await renderMarkdown(doc, target, text, path, id);
+      else renderJson(doc, target, text, info.ext === 'jsonl');
+    } else {
+      await renderText(doc, target, file, info.lang, id);
+    }
+    return view;
+  }
+
+  /** What the toolbar Copy does for the open file: a picture as an image, anything else as its text. */
+  async function copy() {
+    if (!current) return;
+    const { file, ext } = current;
+    if (!IMAGE_EXTS.has(ext) || ext === 'svg') return writeText(await file.text());
+    const png = ext === 'png' ? Promise.resolve(file.slice(0, file.size, 'image/png')) : toPng(file);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); // a promise keeps the click's user activation
+  }
+
+  /** Clicks under `target`: a link inside a file, and a Copy button on a block. Returns the function that stops listening. */
+  function attach(target) {
+    const onClick = async (e) => {
+      const anchor = e.target.closest('a[data-anchor]');
+      if (anchor) {
+        e.preventDefault();
+        const id = anchor.dataset.anchor.slice(1);
+        if (id) target.querySelector(`[id="${id.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"]`)?.scrollIntoView();
+        return;
+      }
+      const link = e.target.closest('a[data-md-link]');
+      if (link) {
+        e.preventDefault();
+        const hit = isRelativeLink(link.dataset.mdLink) && host.resolveLink?.(current?.path ?? [], link.dataset.mdLink);
+        if (hit) host.navigate?.(hit.path, hit.anchor);
+        return;
+      }
+      const btn = e.target.closest('.code-copy');
+      if (!btn) return;
+      try {
+        const { text, html } = blockClip(target.ownerDocument, btn.previousElementSibling);
+        await (html ? writeRich(text, html) : writeText(text));
+      } catch (err) {
+        console.warn('[Doctree] copy failed:', err);
+        return;
+      }
+      flash(btn);
+    };
+    target.addEventListener('click', onClick);
+    const offCards = linkCards ? attachLinkCards(target) : null;
+    return () => {
+      target.removeEventListener('click', onClick);
+      offCards?.();
+    };
+  }
+
+  /* ── Markdown ───────────────────────────────────────────────────────── */
+  async function renderMarkdown(doc, target, markdown, path, id) {
+    const { marked, DOMPurify, hljs, mermaid } = libs;
+    const renderer = new marked.Renderer();
+    const titleOf = (title) => (title ? ` title="${escapeAttr(title)}"` : '');
+
+    // A host that gives file URLs for relative references (a file opened on its own) has them written in as they are
+    if (host.resolveUrl) {
+      renderer.image = ({ href, title, text }) => `<img src="${escapeAttr(host.resolveUrl(href))}" alt="${escapeAttr(text)}"${titleOf(title)}>`;
+    }
+    renderer.link = ({ href, title, text }) => {
+      const resolved = host.resolveUrl?.(href);
+      if (resolved != null) {
+        const blank = /^https?:/.test(resolved) ? ' target="_blank" rel="noopener noreferrer"' : '';
+        return `<a href="${escapeAttr(resolved)}"${titleOf(title)}${blank}>${text}</a>`;
+      }
+      // Otherwise an internal link is marked for the host to open (see attach); a web link opens in a new tab
+      const url = escapeAttr(href);
+      if (/^https?:/.test(href)) return `<a href="${url}"${titleOf(title)} target="_blank" rel="noopener noreferrer">${text}</a>`;
+      if (href.startsWith('#')) return `<a href="${url}" data-anchor="${url}"${titleOf(title)}>${text}</a>`;
+      if (isRelativeLink(href)) return `<a href="#" data-md-link="${url}"${titleOf(title)}>${text}</a>`;
+      return `<a href="${url}"${titleOf(title)}>${text}</a>`;
+    };
+    // A quote keeps its Markdown source, so its Copy button pastes code, emphasis and lists as written
+    renderer.blockquote = function (token) {
+      let md = token.text;
+      // a reference link's definition sits outside the quote: write the link inline
+      marked.walkTokens(token.tokens, (t) => {
+        if (t.type === 'link' && t.raw.endsWith(']')) md = md.replace(t.raw, () => `[${t.text}](${t.href})`);
+      });
+      return `<blockquote data-md="${escapeAttr(md)}">\n${this.parser.parse(token.tokens)}</blockquote>\n`;
+    };
+
+    const { fields, body } = splitFrontmatter(markdown);
+    target.innerHTML = DOMPurify.sanitize(marked.parse(body, { renderer, gfm: true, breaks: false }), {
+      ADD_ATTR: ['target'],
+      FORBID_TAGS: ['style', 'form'], // a file could restyle or overlay the page
+      ALLOWED_URI_REGEXP: allowedUriRegexp,
+    });
+    const sites = !linkCards ? null : typeof linkCards.sites === 'function' ? linkCards.sites() : linkCards.sites ?? DEFAULT_SITES;
+    decorateLinks(target, { resolveLink: (href) => host.resolveLink?.(path, href) ?? null, sites });
+    emojify(target);
+    // `#E600E6` in inline code gets a swatch of that color (CSSOM, so no inline style reaches the sanitizer)
+    target.querySelectorAll('code').forEach((el) => {
+      if (el.closest('pre') || !isHexColor(el.textContent)) return;
+      const dot = doc.createElement('span');
+      dot.className = 'color-dot';
+      dot.style.backgroundColor = el.textContent;
+      el.append(dot);
+    });
+    if (fields.length) target.prepend(frontmatterCard(doc, fields, path));
+
+    if (mermaid) {
+      target.querySelectorAll('pre > code.language-mermaid').forEach((codeEl) => {
+        const div = doc.createElement('div');
+        div.className = 'mermaid';
+        div.textContent = codeEl.textContent;
+        codeEl.parentElement.replaceWith(div);
+      });
+    }
+    if (hljs) {
+      target.querySelectorAll('pre > code[class^="language-"]').forEach((el) => {
+        if (hljs.getLanguage(el.className.slice(9))) hljs.highlightElement(el);
+      });
+    }
+    // A Copy button on each code block and each quote (a quote holding a code block already has one; a nested quote rides on its outer one)
+    target.querySelectorAll('pre').forEach((pre) => wrapCode(doc, pre));
+    target.querySelectorAll('blockquote').forEach((q) => {
+      if (!q.parentElement.closest('blockquote') && !q.querySelector('pre')) wrapCode(doc, q);
+    });
+
+    await runMermaid(target);
+    await resolveImages(target, path, id);
+  }
+
+  async function runMermaid(target) {
+    const nodes = target.querySelectorAll('.mermaid');
+    if (!nodes.length) return;
+    libs.mermaid.initialize({ startOnLoad: false, theme: host.isDark?.() ? 'dark' : 'default', securityLevel: 'strict' });
+    await libs.mermaid.run({ nodes }).catch((err) => console.error('[Doctree] mermaid:', err));
+  }
+
+  /** Relative images that the host can read become object URLs; the rest stay as written. */
+  async function resolveImages(target, path, id) {
+    if (host.resolveUrl || !host.readRelative) return;
+    for (const img of target.querySelectorAll('img[src]')) {
+      const ref = img.getAttribute('src');
+      if (!isRelativeLink(ref)) continue;
+      let blob = null;
+      try { blob = await host.readRelative(path, ref); } catch { /* not readable: the reference stays as written */ }
+      if (id !== seq) return;
+      if (!blob) continue;
+      const url = URL.createObjectURL(blob);
+      blobUrls.push(url);
+      img.src = url;
+    }
+  }
+
+  /** The front matter as a row of chips; a value that names a file or folder in the host's folder becomes a link. */
+  function frontmatterCard(doc, fields, path) {
+    const card = doc.createElement('div');
+    card.className = 'fm';
+    for (const [key, value] of fields) {
+      const chip = doc.createElement('span');
+      const label = doc.createElement('b');
+      label.textContent = key;
+      chip.append(label, fieldLink(doc, value, path) ?? value);
+      if (key === 'status') chip.dataset.status = value;
+      card.append(chip);
+    }
+    return card;
+  }
+
+  function fieldLink(doc, value, path) {
+    if (!isRelativeLink(value) || !host.resolveLink?.(path, value)) return null;
+    const a = doc.createElement('a');
+    a.href = '#';
+    a.dataset.mdLink = value;
+    a.textContent = value;
+    return a;
+  }
+
+  /** A link to a file in the host's folder → the host's pasteable address for it (its file:// URL or path); null when nothing is there. */
+  function diskLink(href) {
+    const hit = host.resolveLink?.(current?.path ?? [], href);
+    return hit && host.diskLink ? host.diskLink(hit.path, hit.anchor) : null;
+  }
+
+  /** A quote's Markdown for the plain-text copy: links stay as written, except a relative link, which becomes its disk link (a relative path breaks once pasted). */
+  function quoteText(md) {
+    libs.marked.walkTokens(libs.marked.lexer(md), (t) => {
+      if (t.type !== 'link' || !isRelativeLink(t.href)) return;
+      const href = diskLink(t.href);
+      if (href) md = md.replace(t.raw, () => `[${t.text}](${href})`);
+    });
+    return md;
+  }
+
+  /**
+   * What a block's Copy button puts on the clipboard. A quote's plain text is its Markdown source, links included; a code
+   * block's is its text. text/html keeps each link as a real link (Slack, Confluence, Gmail and GitHub paste that as a
+   * hyperlink); a block with no link copies as plain text only.
+   */
+  function blockClip(doc, block) {
+    const md = block.dataset.md;
+    if (!block.querySelector('a[href]')) return { text: md ?? block.textContent.replace(/\n$/, '') };
+    const clone = block.cloneNode(true);
+    clone.querySelectorAll('.color-dot').forEach((d) => d.remove());
+    clone.querySelectorAll('.emoji-icon').forEach((i) => i.replaceWith(i.dataset.shortcode)); // an icon pastes as its :name:
+    for (const a of clone.querySelectorAll('a[href]')) {
+      const link = a.dataset.mdLink;
+      const href = (link != null && isRelativeLink(link) && diskLink(link)) || link || a.getAttribute('href');
+      const label = a.matches('.video-card') ? '' : a.textContent.trim(); // a video card's text is its title and channel, not the link's
+      const plain = doc.createElement('a');
+      plain.href = href;
+      plain.textContent = label || href;
+      a.replaceWith(plain);
+    }
+    const html = clone.innerHTML;
+    if (md != null) return { text: quoteText(md), html };
+    for (const a of clone.querySelectorAll('a')) a.replaceWith(a.textContent);
+    // innerText needs a rendered element to keep paragraph breaks; keep the clone off screen
+    const holder = doc.createElement('div');
+    holder.style.cssText = 'position:fixed;left:-99999px;top:0;width:600px';
+    holder.append(clone);
+    doc.body.append(holder);
+    const text = (clone.innerText ?? clone.textContent).replace(/\n$/, '');
+    holder.remove();
+    return { text, html };
+  }
+
+  /* ── Pictures, text and JSON ────────────────────────────────────────── */
+
+  /** A picture scaled to fit. Inside an <img> an SVG cannot run scripts or load anything. Returns its size when known now. */
+  async function renderImage(doc, target, file, info) {
+    const img = doc.createElement('img');
+    img.alt = file.name;
+    img.className = 'picture';
+    const url = URL.createObjectURL(info.ext === 'svg' ? file.slice(0, file.size, 'image/svg+xml') : file);
+    blobUrls.push(url);
+    img.src = url;
+    target.replaceChildren(img);
+
+    // An SVG reports its declared size (an <img> would say 150 × 150 for one with none); a bitmap reports what it decoded to.
+    if (info.ext === 'svg') return svgSize(await file.text());
+    img.addEventListener('load', () => img.isConnected && host.onMeta?.([info.label, `${img.naturalWidth} × ${img.naturalHeight}`, formatSize(file.size)].join(' · ')), { once: true });
+    return null;
+  }
+
+  async function renderText(doc, target, file, lang, id) {
+    const capped = file.size > TEXT_CAP;
+    const text = await (capped ? file.slice(0, TEXT_CAP) : file).text();
+    if (id !== seq) return;
+    const code = renderCode(doc, target, text, lang);
+    if (!capped) return;
+
+    const btn = doc.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = `Showing the first ${TEXT_CAP / 1024} KB of ${Math.ceil(file.size / 1024)} KB. Show all`;
+    btn.addEventListener('click', async () => {
+      const all = await file.text();
+      if (id !== seq) return;
+      setCode(code, all, lang);
+      btn.remove();
+    });
+    target.append(btn);
+  }
+
+  function renderCode(doc, target, text, lang) {
+    const code = doc.createElement('code');
+    setCode(code, text, lang);
+    const pre = doc.createElement('pre');
+    pre.append(code);
+    target.replaceChildren(wrapCode(doc, pre));
+    return code;
+  }
+
+  function setCode(el, text, lang) {
+    if (lang && libs.hljs?.getLanguage(lang) && text.length <= 2 * FORMAT_CAP) {
+      el.innerHTML = libs.hljs.highlight(text, { language: lang, ignoreIllegals: true }).value; // output is escaped
+    } else {
+      el.textContent = text;
+    }
+  }
+
+  /** JSON or JSONL as a tree whose objects and arrays fold. Text that does not parse, or is too big, shows indented. */
+  function renderJson(doc, target, text, lines) {
+    let count = 0;
+    const el = (tag, cls, txt) => {
+      const e = doc.createElement(tag);
+      if (cls) e.className = cls;
+      if (txt !== undefined) e.textContent = txt;
+      return e;
+    };
+    const label = (key) => (key === null ? [] : [el('span', 'jk', typeof key === 'number' ? String(key) : JSON.stringify(key)), el('span', 'jp', ': ')]);
+    const scalar = (v) => {
+      const kind = v === null ? 'null' : typeof v;
+      return el('span', 'j-' + kind, kind === 'string' ? JSON.stringify(v) : String(v));
+    };
+    const node = (key, value, depth) => {
+      if (++count > JSON_NODE_CAP) throw new RangeError('too big');
+      const isArr = Array.isArray(value);
+      const entries = value !== null && typeof value === 'object'
+        ? (isArr ? value.map((v, i) => [i, v]) : Object.entries(value)) : null;
+      if (!entries?.length) {
+        const row = el('div', 'jl');
+        row.append(...label(key), entries ? el('span', 'jp', isArr ? '[]' : '{}') : scalar(value));
+        return row;
+      }
+      const [open, close] = isArr ? ['[', ']'] : ['{', '}'];
+      const details = el('details', 'jn');
+      details.open = depth < 2;
+      const summary = el('summary');
+      summary.append(...label(key), el('span', 'jp', open),
+        el('span', 'jhint', ` ${entries.length} ${isArr ? 'items' : 'keys'} ${close}`));
+      const kids = el('div', 'jc');
+      kids.append(...entries.map(([k, v]) => node(k, v, depth + 1)));
+      details.append(summary, kids, el('div', 'jclose', close));
+      return details;
+    };
+
+    const tree = el('div', 'json-tree');
+    try {
+      if (lines) {
+        text.split(/\r?\n/).filter((l) => l.trim()).forEach((l, i) => {
+          let parsed;
+          try { parsed = JSON.parse(l); } catch { parsed = undefined; }
+          const rec = el('div', 'jrec');
+          rec.append(el('span', 'jidx', String(i + 1)), parsed === undefined ? el('div', 'jl j-bad', l) : node(null, parsed, 1));
+          tree.append(rec);
+        });
+      } else {
+        tree.append(node(null, JSON.parse(text), 0));
+      }
+    } catch {
+      renderCode(doc, target, prettyJson(text, lines), 'json');
+      return;
+    }
+
+    const bar = el('div', 'json-bar');
+    for (const [name, open] of [['Expand all', true], ['Collapse all', false]]) {
+      const btn = el('button', 'btn', name);
+      btn.type = 'button';
+      btn.addEventListener('click', () => tree.querySelectorAll('details').forEach((d) => { d.open = open; }));
+      bar.append(btn);
+    }
+    target.replaceChildren(bar, tree);
+  }
+
+  return { show, copy, dispose };
+}
+
+/** A code block or quote with a Copy button that shows on hover. */
+function wrapCode(doc, pre) {
+  const wrap = doc.createElement('div');
+  wrap.className = 'code-block';
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn code-copy';
+  btn.textContent = 'Copy';
+  btn.title = 'Copy this block';
+  pre.replaceWith(wrap); // does nothing for a block that is not in the page yet
+  wrap.append(pre, btn);
+  return wrap;
+}
+
+function flash(btn, text = 'Copied', ms = 1200) {
+  btn.dataset.label ??= btn.textContent;
+  btn.textContent = text;
+  clearTimeout(btn.flashTimer);
+  btn.flashTimer = setTimeout(() => { btn.textContent = btn.dataset.label; }, ms);
+}
+
+async function toPng(file) {
+  const bmp = await createImageBitmap(file);
+  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+  canvas.getContext('2d').drawImage(bmp, 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}

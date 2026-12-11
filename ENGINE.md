@@ -1,3 +1,77 @@
+# Doctree engine (draft spec)
+
+Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images and Markdown (`show`, `copy`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js` and the icons live in `engine/` too. Mermaid files, CSV and charts, HTML, media and the content CSS have not moved; the extension still runs its own `reader.js`. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
+
+The engine shows one file in one element. A host (the Chrome extension, Lookout's `WKWebView`) picks the file, the folder, the toolbar and the navigation. The engine holds no `chrome.*`, no `state.js` singleton and no fixed element id.
+
+## Surface
+
+```js
+import { createEngine } from './engine/engine.js';
+
+const engine = createEngine({ libs: { marked, DOMPurify, hljs, mermaid }, host });
+
+// Show `file` (a File or Blob with a name) in `target`. `path` is the file's path array in the host's folder.
+const view = await engine.show(target, file, { path, raw: false });
+// view = { label: 'Markdown', meta: 'Markdown · 4.2 KB', canPreview: true, raw: false, fill: false, copy: 'text' | 'image' | 'table' | 'none' }
+
+await engine.copy(); // what the toolbar Copy does for the open file
+engine.dispose();    // revokes blob URLs, detaches listeners
+```
+
+`show` replaces everything in `target` and resolves when the file is rendered (Mermaid included). The file is always a `Blob`; the engine never lists a folder, so the host owns the File System Access API (or a fetch to a scheme handler).
+
+## Host
+
+| Member | Replaces | Used for |
+|---|---|---|
+| `host.resolveUrl(href) -> string or null` (optional) | `resolveUrl(href, baseDir)` in single-file mode | a host that gives file URLs for relative links and images: the engine writes them in as they are and does not call `resolveLink` for them |
+| `host.resolveLink(path, href) -> { path, anchor } or null` | `resolveLink(state.allFiles, state.currentPath, href)` | links in Markdown, front-matter values |
+| `host.readRelative(path, ref) -> Promise<Blob or null>` | `fileAt` / `navigateToHandle` | relative images, and the stylesheets, scripts and images of an HTML file |
+| `host.navigate(path, anchor)` | `followLink` -> `openPath` | a click on an internal link |
+| `host.isDark() -> boolean` | `isDark()` from `settings.js` | Mermaid theme |
+| `host.diskLink(path, anchor) -> string` | `diskLink` (uses `state.currentFolder.base`) | a block's Copy puts a pasteable path |
+| `host.onMeta(text)` | `fileMetaEl.textContent` | the late "800 x 600" of an image |
+| `host.store` (optional `get` / `set`) | `pref` in `table.js` | a table's remembered filter, sort, columns |
+| `host.copy(text, html) -> Promise` (optional) | `navigator.clipboard` | hosts where the clipboard API is not available |
+| `options.linkCards` (default `false`) | `decorateLinks` (`links.js`) | trusted-site hover cards: the engine's only network use |
+| `options.htmlFrameUrl` | the literal `'html-frame.html'` | where the sandboxed frame for `.html` files loads |
+| `options.allowedUriRegexp` | `PURIFY_CONFIG.ALLOWED_URI_REGEXP` (allows `chrome-extension:`) | each host's own URL scheme |
+
+## What moves, what stays
+
+Moves into `engine/`:
+
+- `renderFile` dispatch, the caps (`TEXT_CAP`, `FORMAT_CAP`, `TABLE_CAP`), `PREVIEW` and `UNCAPPED` (reader.js 21-23, 139-140, 168-210).
+- `renderMarkdown` (without the `single` and `folder` link rules, which become `host.resolveLink` and `host.navigate`), `runMermaid`, `frontmatterCard`, `fieldLink`, `resolveImages`.
+- `renderImage`, `renderMedia`, `renderText`, `renderCode`, `setCode`, `renderJson`, `renderDiagram`, `renderHtml`, `inlineResources`, `wrapCode`, `blockClip` and the code-copy click handler.
+- `table.js` (`renderTable`), `chart.js`, `emoji.js`, `core.js` as they are, apart from the `state` and `pref` imports in `table.js` and `links.js`.
+- The content part of `viewer.css` (about 670 of 1496 lines: typography, lists, quote, code, tables, images, Mermaid, front matter, highlight, CSV table, HTML frame, code copy, JSON tree, link cards, media) becomes `engine/engine.css`.
+
+Stays in the extension (host code):
+
+- Navigation: `followLink`, `popstate`, hash, `leftAt` scroll memory, the message from the HTML frame (31-80).
+- The reload poll on `lastModified:size` (92-112) and `loadFileHandle`'s toolbar, crumbs and title work.
+- Preview | Raw buttons and `r` (`setRaw`), the Copy button wiring, `buildToc` (the host calls it after `show`), tree, palette, crumbs, settings, theme.
+- Single-file mode with `chrome.storage` (212-242): a host that supplies `resolveLink` for a base URL.
+
+## Seams that need a decision while moving
+
+1. **Libraries.** Decided: the engine takes `marked`, `DOMPurify`, `hljs` and `mermaid` as arguments (`createEngine({ libs })`), not globals, so a host chooses how it loads them. Only `hljs` is used so far.
+2. **Module state.** `blobUrls`, `rawPath`, `tableCopy` and `removed` become fields of one engine instance.
+3. **Page-level handlers.** The engine attaches its click handler to `target`, not to `bodyEl`, and removes it in `dispose`.
+4. **Clipboard in a `WKWebView`.** `navigator.clipboard` and `ClipboardItem` may be unavailable on a custom URL scheme. Unverified; `host.copy` is the escape hatch.
+5. **Tests.** Decided: `jsdom` as a `devDependency`, CI runs `npm ci` first. `core.js` stays tested in Node. Render tests (JSON tree, image, code; Markdown table next) run under `jsdom`, which has no `URL.createObjectURL`: the tests stub it. Mermaid needs layout, so it is covered by `npm run screenshots` in a real browser (`puppeteer-core` is installed with `--no-save`, and `npm i -D` removes it: reinstall it for screenshots).
+6. **Version.** The engine and its host interface share one version. Breaking the host interface is a major; `manifest.json`, `package.json` and `CHANGELOG.md` move together, as today.
+7. **Packaging.** Done: `core.js` is `engine/core.js`, and `exports` and `files` point there. `engine/` imports nothing from `viewer/`; `viewer/` imports `../engine/`. `PURIFY_CONFIG` left `core.js`: the engine's `SAFE_URI` is the default policy, and the extension passes its own `allowedUriRegexp`.
+8. **Cost of highlighting.** `hljs` on a 1 MB file did not finish in 120 seconds in a test run, which is why the engine highlights only up to 2 MB and the cap test uses a no-op highlighter. A host with large files may want a lower cap or a worker.
+
+## Acceptance
+
+- The extension passes `npm test` and its README screenshots match after retaking.
+- A throwaway host (an HTML page with an in-memory `host`) shows a Markdown file with a table and a Mermaid block, a JSON file, a PNG and a source file.
+- `rg "chrome\.|state\.js|getElementById" engine/` finds nothing.
+
 ## Stage 2: shipping the engine as `@patrick204nqh/doctree`
 
 Stage 1 (`./core`, commit 09284e07fd) is done. This section adds what the first draft left open, from a second read of `reader.js` 161-251, 549-651, `table.js`, `links.js` and `state.js`.
