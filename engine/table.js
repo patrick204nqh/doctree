@@ -8,9 +8,8 @@
  * the row's content (a hash of its cells), not its position. Filter, sort, page and selection are kept per
  * file for the session, so a reload after the file changes puts you back where you were.
  */
-import { bodyEl, copyContentBtn, state, pref } from './state.js';
-import { parseDelimited, tableView, toDelimited, rowKey, columnStats, asNumber, binIndex } from '../engine/core.js';
-import { flash, setupMenu } from './dom.js';
+import { parseDelimited, tableView, toDelimited, rowKey, columnStats, asNumber, binIndex } from './core.js';
+import { flash, setupMenu } from './menu.js';
 import { drawBars, drawPlot, drawDonut, describe } from './chart.js';
 import { chartToCanvas } from './chart-png.js';
 
@@ -18,31 +17,27 @@ const URL_CELL = /^https?:\/\/\S+$/i;
 const FLAGS = ['red', 'orange', 'green', 'blue', 'purple']; // colours a table row can be flagged with
 const cap = (word) => word[0].toUpperCase() + word.slice(1);
 const DONUT_TOP = 8; // values with a slice of their own; the rest share "Other"
-const tableStates = new Map(); // file path → its table's filter, sort, page and selection
 
-/** Table rows per page (Settings → Rows per page); "all" is a page too big to fill. */
-const rowsPerPage = () => {
-  const v = pref.get('rows') ?? '500';
+const NO_STORE = { get: () => null, set() {}, remove() {} }; // a host with no store keeps nothing: defaults every time
+
+/** Table rows per page (the host's "rows" setting); "all" is a page too big to fill. */
+const rowsPerPage = (store) => {
+  const v = store.get('rows') ?? '500';
   return v === 'all' ? Number.MAX_SAFE_INTEGER : Number(v) || 500; // not Infinity: page × Infinity is NaN
 };
 
-const make = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
-
-/** Focus the table's filter box ("/"); false when the open file has none. */
-export function focusTableFilter() {
-  const box = bodyEl.querySelector('.table-bar input');
-  box?.focus();
-  box?.select();
-  return Boolean(box);
+/** A saved JSON value for this file, or `fallback` when it is missing or damaged. */
+function readSaved(store, name, fallback) {
+  try { return JSON.parse(store.get(name) || 'null') ?? fallback; } catch { return fallback; }
 }
 
-/** A saved JSON preference for this file, or `fallback` when it is missing or damaged. */
-function readSaved(name, fallback) {
-  try { return JSON.parse(pref.get(name) || 'null') ?? fallback; } catch { return fallback; }
-}
-
-/** Draws the table in the reader and returns a function giving the text Copy should take: the matching rows. */
-export function renderTable(text, delim, key) {
+/**
+ * Draws the table into `target` and returns a function giving the text Copy should take: the matching rows.
+ * `store` ({ get, set, remove }) keeps flags and hidden columns, under keys that start with `scope`; `states` keeps
+ * each file's filter, sort, page and selection between draws; `copyText(text)` puts text on the clipboard.
+ */
+export function renderTable(doc, target, text, delim, key, { store = NO_STORE, scope = '', states, copyText }) {
+  const make = (tag, props, ...kids) => { const el = Object.assign(doc.createElement(tag), props); el.append(...kids); return el; };
   const [head = [], ...rows] = parseDelimited(text, delim);
   const label = (i) => head[i] || `Column ${i + 1}`;
   const cellEl = (cell) => {
@@ -52,24 +47,24 @@ export function renderTable(text, delim, key) {
     return td;
   };
 
-  const where = `${state.currentFolder?.id ?? ''}:${key}`;
+  const where = `${scope}:${key}`;
   const keys = rows.map(rowKey);
-  const flags = readSaved(`flags:${where}`, {}); // row key → colour
-  const saveFlags = () => (Object.keys(flags).length ? pref.set(`flags:${where}`, JSON.stringify(flags)) : pref.remove(`flags:${where}`));
+  const flags = readSaved(store, `flags:${where}`, {}); // row key → colour
+  const saveFlags = () => (Object.keys(flags).length ? store.set(`flags:${where}`, JSON.stringify(flags)) : store.remove(`flags:${where}`));
   const saveHidden = () => {
     const names = [...s.hidden].map((i) => head[i]);
-    if (names.length) pref.set(`cols:${where}`, JSON.stringify(names)); else pref.remove(`cols:${where}`);
+    if (names.length) store.set(`cols:${where}`, JSON.stringify(names)); else store.remove(`cols:${where}`);
   };
 
-  const saved = tableStates.get(key);
+  const saved = states.get(key);
   const s = saved && saved.sortCol < head.length ? saved
     : { query: '', sortCol: -1, desc: false, page: 0, flag: 'all', eq: null, chart: { open: false, col: 0, type: 'bar', top: 10 }, selected: new Set() };
-  const size = rowsPerPage();
+  const size = rowsPerPage(store);
   if (s.size !== size) s.page = 0; // a new page size starts from the first page
   s.size = size;
-  s.hidden = new Set(readSaved(`cols:${where}`, []).map((name) => head.indexOf(name)).filter((i) => i >= 0));
+  s.hidden = new Set(readSaved(store, `cols:${where}`, []).map((name) => head.indexOf(name)).filter((i) => i >= 0));
   if (s.hidden.has(s.sortCol)) { s.sortCol = -1; s.desc = false; }
-  tableStates.set(key, s);
+  states.set(key, s);
 
   const visible = () => head.map((_, i) => i).filter((i) => !s.hidden.has(i));
   /** The rows `ids` as copyable cells: the header and the visible columns only. */
@@ -162,8 +157,8 @@ export function renderTable(text, delim, key) {
   const bar = make('div', { className: 'table-bar' }, query, colBtn, flagBtn, eqChip, chartBtn, count, pager);
 
   // ── The chart panel ──
-  const chartCol = make('select', { ariaLabel: 'Chart column', title: 'Chart column' }, ...head.map((_, i) => new Option(label(i), i)));
-  const chartTop = make('select', { ariaLabel: 'Values shown', title: 'How many of the most common values to show' }, ...[10, 25, 50].map((n) => new Option(`Top ${n}`, n)));
+  const chartCol = make('select', { ariaLabel: 'Chart column', title: 'Chart column' }, ...head.map((_, i) => make('option', { value: i, textContent: label(i) })));
+  const chartTop = make('select', { ariaLabel: 'Values shown', title: 'How many of the most common values to show' }, ...[10, 25, 50].map((n) => make('option', { value: n, textContent: `Top ${n}` })));
   const typeBtns = ['bar', 'line', 'donut'].map((t) => { const b = make('button', { type: 'button', textContent: cap(t) }); b.dataset.type = t; return b; });
   const chartType = make('span', { className: 'seg', role: 'group', ariaLabel: 'Chart type' }, ...typeBtns);
   const chartNote = make('span', { className: 'chart-note' });
@@ -285,7 +280,8 @@ export function renderTable(text, delim, key) {
     chartActions.hidden = false;
   };
   // the plot is drawn to the panel's width: draw again when the panel is attached or resized
-  new ResizeObserver(() => { if (s.chart.open && chartBody.clientWidth && Math.abs(chartBody.clientWidth - plotWidth) > 1) renderChart(); }).observe(chartBody);
+  const { ResizeObserver } = doc.defaultView;
+  if (ResizeObserver) new ResizeObserver(() => { if (s.chart.open && chartBody.clientWidth && Math.abs(chartBody.clientWidth - plotWidth) > 1) renderChart(); }).observe(chartBody);
 
   /** Selection and flag counts, the selection bar and the select-all box: no table rebuild, so focus stays. */
   const refresh = () => {
@@ -312,7 +308,7 @@ export function renderTable(text, delim, key) {
     const from = s.page * size;
     const to = Math.min(shown.length, from + size);
     onPage = shown.slice(from, to);
-    const frag = document.createDocumentFragment();
+    const frag = doc.createDocumentFragment();
     for (const i of onPage) { frag.append(trAt(i)); paint(i); }
     tbody.replaceChildren(frag);
     const filtered = shown.length !== rows.length;
@@ -375,7 +371,7 @@ export function renderTable(text, delim, key) {
   });
   chartCol.addEventListener('change', () => { s.chart.col = Number(chartCol.value); s.chart.chosen = true; renderChart(); });
   const chartBlob = () => new Promise((resolve, reject) => {
-    chartToCanvas(lastChart).toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The picture could not be made'))), 'image/png');
+    chartToCanvas(doc, lastChart).toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The picture could not be made'))), 'image/png');
   });
   copyImg.addEventListener('click', async () => {
     if (!lastChart) return;
@@ -428,7 +424,7 @@ export function renderTable(text, delim, key) {
   copyPick.addEventListener('click', async () => {
     const chosen = tableView(rows, { sortCol: s.sortCol, desc: s.desc, keep: (i) => s.selected.has(keys[i]) });
     try {
-      await navigator.clipboard.writeText(toDelimited(project(chosen), delim));
+      await copyText(toDelimited(project(chosen), delim));
       flash(copyPick);
     } catch (err) {
       console.warn('[Doctree] copy failed:', err);
@@ -439,8 +435,7 @@ export function renderTable(text, delim, key) {
   syncColumns();
   syncFlags();
   update();
-  wrap.classList.toggle('compact', !pref.on('table-wrap', false));
-  copyContentBtn.title = 'Copy the matching rows (visible columns), every page';
-  bodyEl.replaceChildren(view);
+  wrap.classList.toggle('compact', (store.get('table-wrap') ?? 'off') !== 'on');
+  target.replaceChildren(view);
   return () => toDelimited(project(matching()), delim);
 }

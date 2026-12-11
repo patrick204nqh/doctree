@@ -1,0 +1,65 @@
+/*
+ * theme.css
+ * The custom properties engine.css reads, light and dark. A host that has its own colours defines these names
+ * itself and leaves this file out. Dark applies under :root[data-theme="dark"]; the chart picture (Copy image,
+ * Save PNG) reads them from the document element too.
+ */
+:root {
+  --bg: #f6f4ee;
+  --fg: #0a0c0f;
+  --muted: #5b6168;
+  --border: #dcd8cc;
+  --code-bg: #ece9e1;
+  --link: #3f6a08;
+  --hl-keyword: #8a3b8f;
+  --hl-string: #3f6a08;
+  --hl-number: #9a4a06;
+  --hl-title: #1d5fa8;
+  --flag-red: #c4343a;
+  --flag-orange: #c4680f;
+  --flag-green: #2f8a4b;
+  --flag-blue: #2a6fb8;
+  --flag-purple: #7d4cc0;
+  --series-0: #4f7a12;
+  --series-1: #2a6fb8;
+  --series-2: #b9770e;
+  --series-3: #7d4cc0;
+  --series-4: #1d8a85;
+  --series-5: #c4456b;
+  --series-6: #8a5a3c;
+  --series-7: #5f7a9a;
+  --series-other: #9a9588;
+  --hover-bg: #e2dfd4;
+  --active-bg: #dcefb0;
+  --active-fg: #2f4a08;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0a0c0f;
+  --fg: #ece9e1;
+  --muted: #8a9199;
+  --border: #232a31;
+  --code-bg: #12161b;
+  --link: #b8e65c;
+  --hl-keyword: #d2a8ff;
+  --hl-string: #b8e65c;
+  --hl-number: #ffb86c;
+  --hl-title: #79b8ff;
+  --flag-red: #f07178;
+  --flag-orange: #f5a35c;
+  --flag-green: #6fcf8e;
+  --flag-blue: #6cb0f2;
+  --flag-purple: #b99bf0;
+  --series-0: #b8e65c;
+  --series-1: #6cb0f2;
+  --series-2: #f5b45c;
+  --series-3: #b99bf0;
+  --series-4: #5fd0c8;
+  --series-5: #f08aa8;
+  --series-6: #d1a27c;
+  --series-7: #9ab6d6;
+  --series-other: #5b6168;
+  --hover-bg: #1a2027;
+  --active-bg: #1e2a10;
+  --active-fg: #b8e65c;
+}

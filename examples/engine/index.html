@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!--
+  A host for the Doctree engine in about 150 lines: a list of in-memory files on the left, the engine's output on the
+  right. It shows what a host provides (the files, what a link points at, a theme, a toolbar) and nothing else.
+
+  Serve the repository root and open this page, because a module cannot load from file://:
+    python3 -m http.server 8000      then      http://localhost:8000/examples/engine/
+-->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doctree engine: example host</title>
+  <link rel="stylesheet" href="../../engine/theme.css">
+  <link rel="stylesheet" href="../../engine/engine.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { display: flex; height: 100vh; margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, sans-serif; }
+    nav { flex: none; width: 220px; padding: 16px; overflow-y: auto; border-right: 1px solid var(--border); }
+    nav h1 { margin: 0 0 12px; font-size: 1rem; }
+    nav ul { margin: 0 0 16px; padding: 0; list-style: none; }
+    nav li button { width: 100%; padding: 4px 8px; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+    nav li button:hover { background: var(--hover-bg); }
+    nav li button[aria-current] { color: var(--active-fg); background: var(--active-bg); font-weight: 600; }
+    nav .tools { display: flex; flex-direction: column; gap: 8px; font-size: 0.85rem; }
+    main { flex: 1; min-width: 0; overflow-y: auto; }
+    header { position: sticky; top: 0; z-index: 2; padding: 8px 24px; color: var(--muted); font-size: 0.85rem; background: var(--bg); border-bottom: 1px solid var(--border); }
+    #view { max-width: 900px; margin: 0 auto; padding: 24px 24px 64px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <h1>Doctree engine</h1>
+    <ul id="files"></ul>
+    <div class="tools">
+      <label><input type="checkbox" id="raw"> Raw</label>
+      <button id="copy" type="button">Copy</button>
+      <button id="theme" type="button">Dark theme</button>
+    </div>
+  </nav>
+  <main>
+    <header id="meta">Pick a file</header>
+    <div id="view"></div>
+  </main>
+
+  <!-- The engine takes its libraries from the host; a host that wants no Mermaid leaves that line out. -->
+  <script src="../../libs/marked.min.js"></script>
+  <script src="../../libs/purify.min.js"></script>
+  <script src="../../libs/highlight.min.js"></script>
+  <script src="../../libs/mermaid.min.js"></script>
+  <script type="module">
+    import { createEngine } from '../../engine/engine.js';
+
+    // ── The files: in memory. A host could read a folder, fetch from a server, or open a zip instead. ──
+    const files = new Map();
+    const add = (name, content, type) => files.set(name, new File([content], name, { type }));
+
+    add('readme.md', `---
+status: example
+owner: you
+---
+# An example host
+
+The engine drew this page. It has a [table](data.csv), a [JSON file](config.json), [a script](script.rb),
+[an HTML report](report.html) and [a diagram](flow.mmd): click one and the host opens it.
+
+| Piece | Who draws it |
+|-------|--------------|
+| Markdown, tables, code | the engine |
+| The file list and toolbar | this host |
+
+\`\`\`mermaid
+flowchart LR
+  host -->|file, path| engine
+  engine -->|DOM, view| host
+\`\`\`
+
+> A quote keeps its Markdown when copied, with [links](data.csv) pointing at a path. :rocket:
+
+![A picture read through the host](pic.png)
+`, 'text/markdown');
+
+    add('data.csv', 'city,country,visits\nHanoi,Vietnam,320\nHue,Vietnam,95\nDa Nang,Vietnam,140\nSydney,Australia,410\nMelbourne,Australia,380\nPerth,Australia,120\nTokyo,Japan,520\nOsaka,Japan,260\n', 'text/csv');
+    add('config.json', JSON.stringify({ name: 'doctree', version: '1.7.0', engine: { libs: ['marked', 'dompurify', 'highlight.js', 'mermaid'], optional: ['mermaid'] }, files: 8, ok: true, none: null }), 'application/json');
+    add('script.rb', 'class Greeter\n  def initialize(name) = @name = name\n\n  def call\n    puts "Hello, #{@name}"\n  end\nend\n\nGreeter.new("engine").call\n', 'text/plain');
+    add('flow.mmd', 'graph TD\n  A[Pick a file] --> B{Engine can draw it?}\n  B -->|yes| C[Draw it]\n  B -->|no| D[Show its text]\n', 'text/plain');
+    add('report.html', '<!DOCTYPE html><html><body style="font-family:sans-serif"><h2>An HTML report</h2><p>It runs in a sandboxed frame. <a href="readme.md">Back to the readme</a>.</p><p id="n"></p><script>localStorage.setItem("n", (Number(localStorage.getItem("n")) || 0) + 1); document.getElementById("n").textContent = "This page has a working localStorage: " + localStorage.getItem("n");<\/script></body></html>', 'text/html');
+    const canvas = Object.assign(document.createElement('canvas'), { width: 240, height: 120 });
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 240, 0);
+    gradient.addColorStop(0, '#4f7a12');
+    gradient.addColorStop(1, '#2a6fb8');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 240, 120);
+    files.set('pic.png', new File([await new Promise((r) => canvas.toBlob(r, 'image/png'))], 'pic.png', { type: 'image/png' }));
+
+    // ── What the engine asks of its host ──
+    const $ = (id) => document.getElementById(id);
+    const memory = new Map(); // what a table remembers: flags, hidden columns
+    const nameOf = (href) => decodeURI(href.split('#')[0]).replace(/^\.\//, '');
+    let current = null;
+
+    const host = {
+      resolveLink: (path, href) => (files.has(nameOf(href)) ? { path: ['example', nameOf(href)], anchor: href.split('#')[1] } : null),
+      readRelative: async (path, ref) => files.get(nameOf(ref)) ?? null,
+      navigate: (path) => open(path.at(-1)),
+      diskLink: (path) => 'file:///example/' + path.slice(1).join('/'),
+      isDark: () => document.documentElement.dataset.theme === 'dark',
+      store: { get: (k) => memory.get(k) ?? null, set: (k, v) => memory.set(k, v), remove: (k) => memory.delete(k) },
+      scope: () => 'example',
+      onView: (view) => {
+        $('meta').textContent = view.meta;
+        $('raw').disabled = !view.canPreview;
+        $('copy').disabled = view.copy === 'none';
+      },
+      onMeta: (text) => { $('meta').textContent = text; }, // a picture's size, known once it loads
+    };
+    // linkCards is left off: with it on, a link to GitHub or YouTube would fetch a card from that site.
+    const engine = createEngine({ libs: { marked, DOMPurify, hljs, mermaid }, host });
+
+    // ── The host's own chrome ──
+    for (const name of files.keys()) {
+      const li = document.createElement('li');
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+      button.addEventListener('click', () => open(name));
+      li.append(button);
+      $('files').append(li);
+    }
+    async function open(name) {
+      current = name;
+      history.replaceState(null, '', '#' + name); // a link to this page can name a file
+      for (const b of $('files').querySelectorAll('button')) b.toggleAttribute('aria-current', b.textContent === name);
+      await engine.show($('view'), files.get(name), { raw: $('raw').checked, path: ['example', name] });
+      $('view').parentElement.scrollTop = 0;
+    }
+    $('raw').addEventListener('change', () => open(current));
+    $('copy').addEventListener('click', () => engine.copy());
+    const setTheme = (dark) => {
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      $('theme').textContent = dark ? 'Light theme' : 'Dark theme';
+    };
+    $('theme').addEventListener('click', () => {
+      setTheme(!host.isDark());
+      open(current); // a diagram takes its theme when it is drawn
+    });
+    setTheme(matchMedia('(prefers-color-scheme: dark)').matches);
+    addEventListener('keydown', (e) => { if (e.key === '/' && engine.focusFilter()) e.preventDefault(); });
+
+    open(files.has(location.hash.slice(1)) ? location.hash.slice(1) : 'readme.md');
+  </script>
+</body>
+</html>

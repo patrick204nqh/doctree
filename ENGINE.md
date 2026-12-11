@@ -1,6 +1,6 @@
 # Doctree engine (draft spec)
 
-Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images and Markdown (`show`, `copy`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js` and the icons live in `engine/` too. Mermaid files, CSV and charts, HTML, media and the content CSS have not moved; the extension's `viewer/host.js` wires the engine in, and `reader.js` hands it every file except CSV and TSV tables, `.mmd` diagrams, HTML and media. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
+Status: in progress on branch `engine`. `engine/engine.js` shows source and plain text, JSON and JSONL, images, audio and video, Markdown, CSV and TSV tables with charts, Mermaid files and HTML (`show`, `copy`, `focusFilter`, `dispose`), with `test/engine.test.js` under `jsdom`; `core.js`, `emoji.js`, `links.js`, `table.js`, `chart.js`, `chart-png.js`, `menu.js`, `frame-shim.js` and the icons live in `engine/` too. `examples/engine/index.html` is a host in about 150 lines (in-memory files, theme, Raw, Copy, `/`); serve the repository root and open it. The content CSS moved too: `engine/engine.css` (everything under the class `doctree`, which `engine.show` puts on its target) and `engine/theme.css` (the light and dark custom properties it reads); the extension's `viewer/host.js` wires the engine in, and `reader.js` hands it every file. Written from a full read of `viewer/reader.js`, `state.js` and the grep of `table.js`, `links.js`, `outline.js`, `emoji.js`. Lines refer to the 1.6.0 source.
 
 The engine shows one file in one element. A host (the Chrome extension, Lookout's `WKWebView`) picks the file, the folder, the toolbar and the navigation. The engine holds no `chrome.*`, no `state.js` singleton and no fixed element id.
 
@@ -33,10 +33,10 @@ engine.dispose();    // revokes blob URLs, detaches listeners
 | `host.diskLink(path, anchor) -> string` | `diskLink` (uses `state.currentFolder.base`) | a block's Copy puts a pasteable path |
 | `host.onView(view)` (optional) | the toolbar code at the top of `renderFile` | the file's label, size, preview and copy kind, before a slow render |
 | `host.onMeta(text)` | `fileMetaEl.textContent` | the late "800 x 600" of an image |
-| `host.store` (optional `get` / `set`) | `pref` in `table.js` | a table's remembered filter, sort, columns |
+| `host.store` (optional `{ get, set, remove }`) and `host.scope()` | `pref` and `state.currentFolder.id` in `table.js` | a table's saved flags and hidden columns (keys `flags:<scope>:<path>`, `cols:<scope>:<path>`), and the host's `rows` and `table-wrap` settings. Filter, sort, page and selection are kept in the engine for the session |
 | `host.copy(text, html) -> Promise` (optional) | `navigator.clipboard` | hosts where the clipboard API is not available |
 | `options.linkCards` (default `false`) | `decorateLinks` (`links.js`) | trusted-site hover cards: the engine's only network use |
-| `options.htmlFrameUrl` | the literal `'html-frame.html'` | where the sandboxed frame for `.html` files loads |
+| `options.htmlFrameUrl` | the literal `'html-frame.html'` | a page that writes the HTML it is sent into itself (the extension's sandbox page). Left out, the file goes into the frame as its `srcdoc` with the two scripts of `frame-shim.js` added |
 | `options.allowedUriRegexp` | `PURIFY_CONFIG.ALLOWED_URI_REGEXP` (allows `chrome-extension:`) | each host's own URL scheme |
 
 ## What moves, what stays
@@ -51,7 +51,7 @@ Moves into `engine/`:
 
 Stays in the extension (host code):
 
-- Navigation: `followLink`, `popstate`, hash, `leftAt` scroll memory, the message from the HTML frame (31-80).
+- Navigation: `popstate`, hash, `leftAt` scroll memory (31-80). Link clicks and the message from the HTML frame moved into the engine: it owns the frame, so it calls `host.resolveLink` and `host.navigate` for both.
 - The reload poll on `lastModified:size` (92-112) and `loadFileHandle`'s toolbar, crumbs and title work.
 - Preview | Raw buttons and `r` (`setRaw`), the Copy button wiring, `buildToc` (the host calls it after `show`), tree, palette, crumbs, settings, theme.
 - Single-file mode with `chrome.storage` (212-242): a host that supplies `resolveLink` for a base URL.
@@ -83,7 +83,7 @@ Stage 1 (`./core`, commit 09284e07fd) is done. This section adds what the first 
 |---|---|---|
 | Single-file mode rewrites links and images to real URLs (`resolveUrl(href, baseDir)`), not to `data-md-link`. `host.resolveLink` returns `{ path, anchor }`, so it cannot express this. | `renderMarkdown` `mode === 'single'` | Add optional `host.resolveUrl(href) -> string or null`. If it returns a string, the engine writes it into `href` or `src`; else a relative link becomes `data-md-link` and a click calls `host.navigate`. `mode` goes away. |
 | `host.store` lists `get` / `set`, but `table.js` also calls `pref.remove` (flags, hidden columns). | `table.js` 58-61 | `host.store` is `{ get, set, remove }`. |
-| `table.js` scopes saved flags and columns by `state.currentFolder.id`. | `table.js` 55 | The engine builds keys from the file path only (`flags:<path>`, `cols:<path>`). The host's `store` adds the folder scope. |
+| `table.js` scopes saved flags and columns by `state.currentFolder.id`. | `table.js` 55 | Done as `host.scope()`: the engine builds `flags:<scope>:<path>`, the same key as before, so flags already saved still load. |
 | The engine reads two host settings: `rows` and `table-wrap` (`table.js` 25, 442). `links.js` reads `sites`. | `table.js`, `links.js` | Read through `host.store.get`; the Settings panel stays in the host and writes the same keys. `linkCards` takes the `sites` list as an option, so `links.js` no longer reads `pref`. |
 | `table.js` sets `copyContentBtn.title` and `bodyEl.replaceChildren`. | `table.js` 443-444 | `show` returns `view.copyTitle`; the engine renders into `target`. |
 | `toPng` (Copy image) needs `createImageBitmap` and `OffscreenCanvas`. | `reader.js` 161 | Stays browser-only, inside `engine.copy()`. Not covered by jsdom tests. |
@@ -115,8 +115,8 @@ Stage 1 (`./core`, commit 09284e07fd) is done. This section adds what the first 
 
 `renderHtml` loads `html-frame.html` from the extension's sandbox and posts the document to it. A web host has no manifest sandbox page.
 
-- `options.htmlFrame = { url }` keeps today's behavior (extension).
-- Default is `<iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcdoc>`. Without `allow-same-origin` the frame has an opaque origin, so `localStorage` throws; the engine prepends the storage shim and the link interceptor from `html-frame.html`. Both move to `engine/frame-shim.js`, and `html-frame.html` becomes a copy of that script so there is one source.
+- `options.htmlFrameUrl` keeps today's behavior (extension): the engine loads that page and posts the file to it.
+- Default is `<iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcdoc>`. Without `allow-same-origin` the frame has an opaque origin, so `localStorage` throws; the engine prepends the storage shim and the link interceptor from `html-frame.html`. Both are in `engine/frame-shim.js`; `html-frame.html` holds the same two functions (a sandbox page cannot be sure to load a module), and a test keeps the copies equal.
 - Risk: `srcdoc` inherits the embedding page's CSP. A host with a strict `script-src` blocks the page's inline scripts. Document it; the `url` mode is the escape hatch.
 
 ### Order of work (extension stays working at each step)

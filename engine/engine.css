@@ -1,0 +1,854 @@
+/*
+ * engine.css
+ * The look of what the engine draws: Markdown, code, tables and charts, JSON, pictures, HTML frames, link cards.
+ * It applies under the class "doctree", which engine.show puts on its target. Colours come from the custom
+ * properties in theme.css (--bg, --fg, --muted, --border, --code-bg, --link, --hover-bg, --active-bg, --active-fg,
+ * --hl-*, --flag-*, --series-*). Text colour, font and line height are inherited from the page.
+ */
+
+/* A host without a CSS reset gets the one the content was written against. A layer loses to every unlayered
+   rule, so it changes nothing for a page that has its own. */
+@layer doctree-reset {
+  .doctree, .doctree *, .doctree *::before, .doctree *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+/* ── Shared with the host: buttons, popover menus, segmented buttons, hidden ───────────── */
+.doctree [hidden] {
+  display: none !important;
+}
+
+.doctree .btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.doctree .btn:hover {
+  background: var(--hover-bg);
+}
+
+.doctree .btn:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.doctree .menu {
+  position: fixed;
+  inset: auto;
+  min-width: 260px;
+  max-width: min(440px, calc(100vw - 16px));
+  margin: 0;
+  padding: 4px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+}
+
+.doctree .menu hr {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.doctree .menu button:focus-visible,
+.doctree .menu input:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+
+.doctree .seg { display: inline-flex; }
+
+.doctree .seg button {
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.doctree .seg button + button { margin-left: -1px; }
+
+.doctree .seg button:first-child { border-radius: 6px 0 0 6px; }
+
+.doctree .seg button:last-child { border-radius: 0 6px 6px 0; }
+
+.doctree .seg button:hover { background: var(--hover-bg); }
+
+.doctree .seg button[aria-pressed="true"] {
+  position: relative;
+  color: var(--active-fg);
+  background: var(--active-bg);
+  border-color: var(--link);
+  font-weight: 600;
+}
+
+.doctree .seg {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+/* ── Typography ───────────────────────────────────────────────────────────── */
+
+.doctree h1,
+.doctree h2,
+.doctree h3,
+.doctree h4,
+.doctree h5,
+.doctree h6 {
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.doctree > :first-child { margin-top: 0; }
+
+.doctree h1 { font-size: 2em;   padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+
+.doctree h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+
+.doctree h3 { font-size: 1.25em; }
+
+.doctree p {
+  margin-bottom: 1em;
+}
+
+.doctree a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+.doctree a:hover {
+  text-decoration: underline;
+}
+
+/* ── Lists ────────────────────────────────────────────────────────────────── */
+
+.doctree ul,
+.doctree ol {
+  padding-left: 2em;
+  margin-bottom: 1em;
+}
+
+.doctree li + li {
+  margin-top: 0.25em;
+}
+
+/* A task item (- [ ] text) shows its checkbox instead of a bullet, flush with the text above */
+
+.doctree li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -2em;
+}
+
+/* ── Blockquote ───────────────────────────────────────────────────────────── */
+
+.doctree blockquote {
+  margin: 0 0 1em;
+  padding: 0 1em;
+  color: var(--muted);
+  border-left: 4px solid var(--border);
+}
+
+/* ── Code ─────────────────────────────────────────────────────────────────── */
+
+.doctree code {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.875em;
+  padding: 0.2em 0.4em;
+  background: var(--code-bg);
+  border-radius: 4px;
+}
+
+.doctree .emoji-icon {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  background-color: currentColor;
+  -webkit-mask: center / contain no-repeat;
+  mask: center / contain no-repeat;
+  vertical-align: -0.2em;
+}
+
+.doctree .color-dot {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-left: 0.45em;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  vertical-align: -0.05em;
+}
+
+.doctree pre {
+  margin-bottom: 1em;
+  padding: 16px;
+  overflow-x: auto;
+  background: var(--code-bg);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.doctree pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+
+/* ── Tables ───────────────────────────────────────────────────────────────── */
+
+.doctree table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 1em;
+}
+
+.doctree th,
+.doctree td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.doctree th {
+  font-weight: 600;
+  background: var(--code-bg);
+}
+
+.doctree tr:nth-child(even) {
+  background: var(--code-bg);
+}
+
+/* ── Images ───────────────────────────────────────────────────────────────── */
+
+.doctree img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+/* ── Horizontal rule ──────────────────────────────────────────────────────── */
+
+.doctree hr {
+  height: 2px;
+  margin: 1.5em 0;
+  background: var(--border);
+  border: none;
+}
+
+/* ── Mermaid diagrams ─────────────────────────────────────────────────────── */
+
+.doctree .mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 1.5em 0;
+  overflow-x: auto;
+}
+
+/* ── Front matter card ────────────────────────────────────────────────────── */
+
+.doctree .fm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 1.2em;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.doctree .fm span {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg);
+}
+
+.doctree .fm b {
+  margin-right: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.doctree .fm span[data-status] {
+  border-color: var(--link);
+  color: var(--link);
+}
+
+.doctree .fm a {
+  color: var(--link);
+}
+
+.doctree .btn {
+  margin-top: 12px;
+}
+
+/* ── Syntax highlighting (highlight.js classes) ───────────────────────────── */
+
+.doctree .hljs-keyword,
+.doctree .hljs-selector-tag,
+.doctree .hljs-doctag,
+.doctree .hljs-type { color: var(--hl-keyword); }
+
+.doctree .hljs-string,
+.doctree .hljs-regexp,
+.doctree .hljs-symbol,
+.doctree .hljs-addition { color: var(--hl-string); }
+
+.doctree .hljs-number,
+.doctree .hljs-literal,
+.doctree .hljs-built_in,
+.doctree .hljs-bullet { color: var(--hl-number); }
+
+.doctree .hljs-title,
+.doctree .hljs-section,
+.doctree .hljs-name,
+.doctree .hljs-attr,
+.doctree .hljs-attribute,
+.doctree .hljs-variable,
+.doctree .hljs-template-variable,
+.doctree .hljs-selector-id,
+.doctree .hljs-selector-class { color: var(--hl-title); }
+
+.doctree .hljs-comment,
+.doctree .hljs-quote { color: var(--muted); font-style: italic; }
+
+/* ── CSV and TSV table ────────────────────────────────────────────────────── */
+
+.doctree .table-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.doctree .table-bar input {
+  flex: 1 1 14rem;
+  min-width: 10rem;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.doctree .table-bar input:focus { outline: none; border-color: var(--link); }
+
+.doctree .table-bar .btn { margin-top: 0; }
+
+.doctree .table-bar .btn:disabled { opacity: 0.5; cursor: default; }
+
+.doctree .table-bar .btn[aria-pressed="true"],
+.doctree .table-bar .btn.active { border-color: var(--link); color: var(--link); }
+
+.doctree .menu-btn::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 1px 2px 8px;
+  border: solid currentColor;
+  border-width: 0 1.3px 1.3px 0;
+  transform: rotate(45deg);
+}
+
+.doctree .table-menu { min-width: 220px; max-height: 60vh; overflow: auto; }
+
+.doctree .table-menu hr { height: 0; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+
+.doctree .table-menu [role^="menuitem"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.doctree .table-menu [role="menuitem"] { padding-left: calc(10px + 1em + 8px); }
+
+/* lines up with the names beside a tick */
+
+.doctree .table-menu [role^="menuitem"]:hover:not(:disabled) { background: var(--hover-bg); }
+
+.doctree .table-menu [role^="menuitem"]:disabled { color: var(--muted); cursor: default; }
+
+.doctree .table-menu .m-check { width: 1em; flex: none; text-align: center; color: var(--link); }
+
+.doctree .table-menu [aria-checked="true"] .m-check::before { content: '✓'; }
+
+.doctree .table-menu .m-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.doctree .table-menu .m-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.doctree .flag-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--flag); }
+
+.doctree .flag-dot[data-color=""] { display: none; }
+
+.doctree .table-count { margin-left: auto; font-size: 0.8rem; color: var(--muted); }
+
+.doctree .table-pager { display: inline-flex; gap: 4px; }
+
+.doctree .table-pager[hidden] { display: none; }
+
+.doctree .table-pager .btn { min-width: 2rem; }
+
+.doctree .table-bulk {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  transform: translateX(-50%);
+  animation: bulk-in 150ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.doctree .bulk-count { font-size: 0.8rem; color: var(--fg); }
+
+.doctree .table-bulk .btn { margin-top: 0; }
+
+.doctree .table-view.has-bulk .table-wrap { padding-bottom: 3.5rem; }
+
+.doctree .flag-swatches { display: inline-flex; }
+
+.doctree .flag-swatch {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.doctree .flag-swatch::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--flag);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.doctree .flag-swatch:hover::before { box-shadow: 0 0 0 2px var(--fg); }
+
+.doctree .flag-swatch:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; border-radius: 4px; }
+
+.doctree .flag-swatch.none { color: var(--muted); font-size: 14px; }
+
+.doctree .flag-swatch.none::before { display: none; }
+
+.doctree :is(.flag-swatch, .flag-dot)[data-color="red"],
+.doctree tr[data-flag="red"] { --flag: var(--flag-red); }
+
+.doctree :is(.flag-swatch, .flag-dot)[data-color="orange"],
+.doctree tr[data-flag="orange"] { --flag: var(--flag-orange); }
+
+.doctree :is(.flag-swatch, .flag-dot)[data-color="green"],
+.doctree tr[data-flag="green"] { --flag: var(--flag-green); }
+
+.doctree :is(.flag-swatch, .flag-dot)[data-color="blue"],
+.doctree tr[data-flag="blue"] { --flag: var(--flag-blue); }
+
+.doctree :is(.flag-swatch, .flag-dot)[data-color="purple"],
+.doctree tr[data-flag="purple"] { --flag: var(--flag-purple); }
+
+.doctree .table-wrap .sel-cell { width: 3.6rem; white-space: nowrap; cursor: default; }
+
+.doctree .sel-cell input { width: 1rem; height: 1rem; margin: 0; vertical-align: middle; accent-color: var(--link); cursor: pointer; }
+
+.doctree .flag-mark { margin-left: 6px; font-size: 1.1rem; line-height: 1; vertical-align: middle; color: var(--flag); visibility: hidden; }
+
+.doctree .flag-mark.on { visibility: visible; }
+
+.doctree tr[data-flag] td { background: color-mix(in srgb, var(--flag) 16%, var(--bg)); }
+
+.doctree tr.picked td { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--link) 12%, transparent); }
+
+.doctree .table-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 140px);
+}
+
+.doctree .table-wrap {
+  flex: 0 1 auto;
+  min-height: 8rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.doctree .eq-chip { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; margin-top: 0; }
+
+.doctree .table-chart {
+  flex: none;
+  max-height: 38vh;
+  overflow: auto;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+}
+
+.doctree .chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 8px; }
+
+.doctree .chart-head select {
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.doctree .chart-note { flex: 1; min-width: 12ch; font-size: 0.8rem; text-align: right; color: var(--muted); }
+
+.doctree .chart-actions { display: inline-flex; gap: 6px; }
+
+.doctree .chart-actions .btn { margin-top: 0; }
+
+.doctree .plot-value { fill: var(--fg); font-size: 11px; }
+
+.doctree .chart-empty,
+.doctree .chart-foot { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted); }
+
+.doctree .chart-bars { list-style: none; margin: 0; padding: 0; }
+
+.doctree .chart-bars li { margin: 0; padding: 0; }
+
+.doctree .bar-row {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(8ch, 22ch) 1fr 5ch 4ch;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 4px;
+  font-size: 0.8rem;
+  color: var(--fg);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.doctree .bar-row:hover { background: var(--hover-bg); }
+
+.doctree .bar-row:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+
+.doctree .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.doctree .bar-track { height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
+
+.doctree .bar-fill { display: block; height: 100%; border-radius: 3px; background: color-mix(in srgb, var(--link) 70%, var(--bg)); }
+
+.doctree .bar-n,
+.doctree .bar-pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+.doctree .plot { display: block; max-width: 100%; }
+
+.doctree .plot-grid { stroke: var(--border); stroke-width: 1; }
+
+.doctree .plot-tick { fill: var(--muted); font-size: 11px; }
+
+.doctree .plot-bar { fill: color-mix(in srgb, var(--link) 70%, var(--bg)); }
+
+.doctree .plot-bar.is-hot { fill: var(--link); }
+
+.doctree .plot-area { fill: color-mix(in srgb, var(--link) 14%, transparent); stroke: none; }
+
+.doctree .plot-line { fill: none; stroke: var(--link); stroke-width: 2; stroke-linejoin: round; }
+
+.doctree .plot-dot { fill: var(--bg); stroke: var(--link); stroke-width: 2; }
+
+.doctree .plot-dot.is-hot { fill: var(--link); r: 5; }
+
+.doctree .plot-hit { fill: transparent; cursor: pointer; outline: none; }
+
+.doctree .plot-hit:hover { fill: color-mix(in srgb, var(--link) 8%, transparent); }
+
+.doctree .plot-hit:focus-visible { stroke: var(--link); stroke-width: 2; }
+
+.doctree .donut-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+
+.doctree .donut { flex: none; display: block; }
+
+.doctree .donut-slice { fill: var(--slice); stroke: var(--code-bg); stroke-width: 1.5; cursor: pointer; transition: opacity 120ms; }
+
+.doctree circle.donut-slice { fill: none; stroke: var(--slice); }
+
+.doctree .donut.dim .donut-slice:not(.is-hot) { opacity: 0.4; }
+
+.doctree .donut-total { fill: var(--fg); font-size: 22px; font-weight: 600; }
+
+.doctree .donut-unit { fill: var(--muted); font-size: 11px; }
+
+.doctree .legend { flex: 1; min-width: 240px; max-width: 30rem; margin: 0; padding: 0; list-style: none; }
+
+.doctree .legend li { margin: 0; padding: 0; }
+
+.doctree .legend-row {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 5ch 4ch;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 3px 4px;
+  font-size: 0.8rem;
+  color: var(--fg);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.doctree .legend-row:hover { background: var(--hover-bg); }
+
+.doctree .legend-row:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+
+.doctree .legend-row[aria-disabled="true"] { cursor: default; }
+
+.doctree .legend-swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--slice); }
+
+.doctree .sort-head {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  cursor: pointer;
+}
+
+.doctree .sort-head:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+.doctree .sort-icon { width: 1em; text-align: center; color: var(--muted); opacity: 0.6; }
+
+.doctree .sort-icon::before { content: '↕'; }
+
+.doctree th:hover .sort-icon { opacity: 1; }
+
+.doctree th[aria-sort="ascending"] .sort-icon,
+.doctree th[aria-sort="descending"] .sort-icon { color: var(--link); opacity: 1; }
+
+.doctree th[aria-sort="ascending"] .sort-icon::before { content: '↑'; }
+
+.doctree th[aria-sort="descending"] .sort-icon::before { content: '↓'; }
+
+.doctree .table-wrap table {
+  width: auto;
+  min-width: 100%;
+  margin: 0;
+}
+
+.doctree .table-wrap th {
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.doctree .table-wrap td {
+  max-width: 60ch;
+  vertical-align: top;
+}
+
+.doctree .table-wrap.compact td {
+  padding-block: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doctree .html-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff; /* a report without its own background expects white */
+}
+
+/* ── Copy button on a code block: shows on hover or keyboard focus ────────── */
+
+.doctree .code-block { position: relative; }
+
+.doctree .code-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  margin: 0;
+  opacity: 0;
+}
+
+.doctree .code-block:hover .code-copy,
+.doctree .code-block:focus-within .code-copy { opacity: 1; }
+
+/* ── JSON tree ────────────────────────────────────────────────────────────── */
+
+.doctree .json-bar { display: flex; gap: 8px; margin-bottom: 12px; }
+
+.doctree .json-bar .btn { margin: 0; }
+
+.doctree .json-tree {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.doctree .json-tree summary { cursor: pointer; list-style: none; }
+
+.doctree .json-tree summary::-webkit-details-marker { display: none; }
+
+.doctree .json-tree summary::before {
+  content: "▸";
+  display: inline-block;
+  width: 1em;
+  color: var(--muted);
+}
+
+.doctree .json-tree details[open] > summary::before { content: "▾"; }
+
+.doctree .json-tree details[open] > summary .jhint { display: none; }
+
+.doctree .json-tree .jc { margin-left: 0.5em; padding-left: 1em; border-left: 1px solid var(--border); }
+
+.doctree .json-tree .jl,
+.doctree .json-tree .jclose { padding-left: 1em; }
+
+.doctree .json-tree .jl { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.doctree .json-tree .jk { color: var(--hl-title); }
+
+.doctree .json-tree .j-string { color: var(--hl-string); }
+
+.doctree .json-tree .j-number,
+.doctree .json-tree .j-boolean,
+.doctree .json-tree .j-null { color: var(--hl-number); }
+
+.doctree .json-tree .jp,
+.doctree .json-tree .jhint,
+.doctree .json-tree .j-bad { color: var(--muted); }
+
+.doctree .json-tree .jhint { font-style: italic; }
+
+.doctree .json-tree .jrec { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+
+.doctree .json-tree .jidx { flex: none; min-width: 2.5em; text-align: right; color: var(--muted); }
+
+.doctree .json-tree .jrec > :last-child { flex: 1; min-width: 0; }
+
+/* ── Trusted-site links: label, video card, hover card ────────────────────── */
+
+.doctree a.trusted::after {
+  content: ' · ' attr(data-site);
+  font-size: 0.75em;
+  color: var(--muted);
+}
+
+.doctree a.video-card {
+  display: block;
+  max-width: 480px;
+  overflow: hidden;
+  color: var(--fg);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.doctree a.video-card:hover { border-color: var(--link); }
+
+.doctree a.video-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0;
+  background: var(--border);
+}
+
+.doctree a.video-card b,
+.doctree a.video-card small { display: block; padding: 0 12px; }
+
+.doctree a.video-card b { padding-top: 8px; }
+
+.doctree a.video-card small { padding-bottom: 8px; color: var(--muted); }
+
+#link-card {
+  position: fixed;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  pointer-events: none;
+}
+
+#link-card[hidden] { display: none; }
+
+#link-card p { margin: 4px 0; color: var(--fg); }
+
+#link-card small { color: var(--muted); }
+
+/* the box around the badges shows focus instead */
+
+/* An image or media file: fits the reading area, centered; a viewBox-only SVG would otherwise fill the width and run off the bottom */
+
+.doctree img.picture,
+.doctree video.picture {
+  display: block;
+  margin: 0 auto;
+  max-height: calc(100vh - 140px);
+  object-fit: contain;
+}
+
+.doctree audio.picture {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}

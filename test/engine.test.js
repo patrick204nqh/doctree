@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { createEngine } from '../engine/engine.js';
+import { storageShim, interceptLinks } from '../engine/frame-shim.js';
 
 // libs/*.min.js are UMD and the package is "type": "module", so evaluate each one by hand
 const umd = (name, ...args) => {
@@ -83,15 +84,12 @@ test('JSON over 1 MB is not formatted and has no preview', async () => {
   assert.equal(target.querySelector('.json-tree'), null);
 });
 
-test('source is highlighted by its extension; a type with no preview yet shows as text', async () => {
+test('source is highlighted by its extension and has no preview', async () => {
   const { target, engine } = setup();
-  let view = await engine.show(target, file('run.rb', 'def x; end'));
+  const view = await engine.show(target, file('run.rb', 'def x; end'));
   assert.equal(view.label, 'Ruby');
   assert.equal(view.canPreview, false);
   assert.ok(target.querySelector('code [class^="hljs-"]'));
-  view = await engine.show(target, file('data.csv', 'a,b'));
-  assert.equal(view.canPreview, false); // a CSV table is not moved yet
-  assert.equal(target.querySelector('code').textContent, 'a,b');
 });
 
 test('text past 256 KB shows the first part and a Show all button', async () => {
@@ -328,4 +326,264 @@ test('the host hears about the file before it is drawn', async () => {
   await engine.show(target, file('a.json', '{"a":1}'));
   assert.deepEqual(seen, [['JSON', true, 0]]);
   assert.ok(target.querySelector('.json-tree'));
+});
+
+/* ── CSV and TSV tables ───────────────────────────────────────────────── */
+
+const CSV = 'name,n,city\nann,3,Hanoi\nbob,10,Hue\ncat,2,Hanoi\ndee,7,Hanoi\neli,1,Hue\n';
+const memStore = (data = {}) => ({ data, get: (k) => data[k] ?? null, set: (k, v) => { data[k] = v; }, remove: (k) => { delete data[k]; } });
+const rowsOf = (target, col) => [...target.querySelectorAll('tbody tr')].map((tr) => tr.children[col].textContent);
+const typeFilter = async (target, text) => {
+  const input = target.querySelector('.table-bar input');
+  input.value = text;
+  input.dispatchEvent(new target.ownerDocument.defaultView.Event('input'));
+  await new Promise((r) => setTimeout(r, 200)); // the filter waits 120 ms for typing to stop
+};
+const button = (target, text) => [...target.querySelectorAll('button')].find((b) => b.textContent === text);
+
+test('a CSV file shows as a table with a row count; Raw shows its text', async () => {
+  const { target, engine } = setup();
+  const view = await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  assert.equal(view.label, 'CSV');
+  assert.ok(view.canPreview);
+  assert.equal(view.copy, 'table');
+  assert.deepEqual([...target.querySelectorAll('th .sort-label')].map((e) => e.textContent), ['name', 'n', 'city']);
+  assert.deepEqual(rowsOf(target, 1), ['ann', 'bob', 'cat', 'dee', 'eli']);
+  assert.equal(target.querySelector('.table-count').textContent, '5 rows');
+
+  const raw = await engine.show(target, file('p.csv', CSV), { raw: true });
+  assert.equal(raw.copy, 'text');
+  assert.equal(target.querySelector('table'), null);
+  assert.equal(target.querySelector('code').textContent, CSV);
+});
+
+test('a TSV file splits on tabs', async () => {
+  const { target, engine } = setup();
+  await engine.show(target, file('p.tsv', 'a\tb\n1\t2\n'));
+  assert.deepEqual(rowsOf(target, 2), ['2']);
+});
+
+test('the filter keeps matching rows, takes column:text, and is kept when the file is shown again', async () => {
+  const { target, engine } = setup();
+  const show = () => engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  await show();
+  await typeFilter(target, 'hanoi');
+  assert.deepEqual(rowsOf(target, 1), ['ann', 'cat', 'dee']);
+  assert.equal(target.querySelector('.table-count').textContent, '3 matching · 5 rows');
+  await typeFilter(target, 'city:hue -eli');
+  assert.deepEqual(rowsOf(target, 1), ['bob']);
+  await show(); // a reload after the file changed
+  assert.equal(target.querySelector('.table-bar input').value, 'city:hue -eli');
+  assert.deepEqual(rowsOf(target, 1), ['bob']);
+});
+
+test('a header click sorts numbers by value, again descending, again back to file order', async () => {
+  const { target, engine } = setup();
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  const head = target.querySelectorAll('th .sort-head')[1];
+  head.click();
+  assert.deepEqual(rowsOf(target, 2), ['1', '2', '3', '7', '10']);
+  head.click();
+  assert.deepEqual(rowsOf(target, 2), ['10', '7', '3', '2', '1']);
+  head.click();
+  assert.deepEqual(rowsOf(target, 2), ['3', '10', '2', '7', '1']);
+});
+
+test('rows per page come from the host store, with a pager', async () => {
+  const { target, engine } = setup({ store: memStore({ rows: '2' }) });
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  assert.equal(target.querySelector('.table-count').textContent, '1–2 of 5 rows');
+  button(target, '›').click();
+  assert.equal(target.querySelector('.table-count').textContent, '3–4 of 5 rows');
+  assert.deepEqual(rowsOf(target, 1), ['cat', 'dee']);
+});
+
+test('flags are saved per scope and file, and come back; another scope sees none', async () => {
+  const store = memStore();
+  let scope = 'f1';
+  let { target, engine } = setup({ store, scope: () => scope });
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  target.querySelector('tbody tr .row-pick').click();
+  target.querySelector('.flag-swatch[data-color="red"]').click();
+  assert.deepEqual(Object.keys(store.data), ['flags:f1:r/p.csv']);
+  assert.deepEqual(Object.values(JSON.parse(store.data['flags:f1:r/p.csv'])), ['red']);
+
+  ({ target, engine } = setup({ store, scope: () => scope }));
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  assert.equal(target.querySelectorAll('tbody tr[data-flag="red"]').length, 1);
+  scope = 'f2';
+  ({ target, engine } = setup({ store, scope: () => scope }));
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  assert.equal(target.querySelectorAll('tbody tr[data-flag]').length, 0);
+});
+
+test('hidden columns come back from the store and Copy takes the visible columns of the matching rows', async () => {
+  const sent = [];
+  const store = memStore({ 'cols:f1:r/p.csv': '["n"]' });
+  const { target, engine } = setup({ store, scope: () => 'f1', copy: async (t) => sent.push(t) });
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  assert.equal(target.querySelectorAll('th')[2].hidden, true);
+  assert.match(button(target, 'Columns · 1 hidden')?.textContent ?? '', /1 hidden/);
+  await typeFilter(target, 'hue');
+  await engine.copy();
+  assert.deepEqual(sent, ['name,city\nbob,Hue\neli,Hue\n']);
+});
+
+test('the Chart button counts the most common values of a column; a bar shows only those rows', async () => {
+  const { target, engine } = setup();
+  await engine.show(target, file('p.csv', CSV), { path: ['r', 'p.csv'] });
+  assert.equal(target.querySelector('.table-chart').hidden, true);
+  button(target, 'Chart').click();
+  assert.equal(target.querySelector('.table-chart').hidden, false);
+  const bars = [...target.querySelectorAll('.bar-row')];
+  assert.deepEqual(bars.map((b) => b.querySelector('.bar-label').textContent + ':' + b.querySelector('.bar-n').textContent), ['Hanoi:3', 'Hue:2']);
+  bars[0].click();
+  assert.equal(target.querySelector('.eq-chip').textContent, 'city = Hanoi ×');
+  assert.deepEqual(rowsOf(target, 1), ['ann', 'cat', 'dee']);
+});
+
+test('over 5 MB a CSV shows as text, with no table', async () => {
+  const { target, engine } = setup();
+  const view = await engine.show(target, file('big.csv', 'a,b\n' + '1,2\n'.repeat(1_400_000)));
+  assert.equal(view.canPreview, false);
+  assert.equal(view.copy, 'text');
+  assert.equal(target.querySelector('table'), null);
+});
+
+test('focusFilter puts the cursor in the table filter and says whether there is one', async () => {
+  const { target, engine } = setup();
+  await engine.show(target, file('p.csv', CSV));
+  assert.equal(engine.focusFilter(), true);
+  assert.equal(target.ownerDocument.activeElement, target.querySelector('.table-bar input'));
+  await engine.show(target, file('a.json', '{}'));
+  assert.equal(engine.focusFilter(), false);
+});
+
+/* ── Mermaid files and HTML ───────────────────────────────────────────── */
+
+const fakeMermaid = () => {
+  const calls = [];
+  return { calls, initialize: (o) => calls.push(['init', o.theme, o.securityLevel]), run: async ({ nodes }) => calls.push(['run', nodes.length]) };
+};
+
+test('a .mmd file is one diagram, drawn in the host theme; without mermaid it is text', async () => {
+  const mermaid = fakeMermaid();
+  let { target, engine } = setup({ isDark: () => true }, { libs: { mermaid } });
+  const view = await engine.show(target, file('flow.mmd', 'graph TD\n a-->b\n'));
+  assert.equal(view.label, 'Mermaid');
+  assert.ok(view.canPreview);
+  assert.equal(target.querySelector('.mermaid').textContent, 'graph TD\n a-->b\n');
+  assert.deepEqual(mermaid.calls, [['init', 'dark', 'strict'], ['run', 1]]);
+
+  const raw = await engine.show(target, file('flow.mmd', 'graph TD'), { raw: true });
+  assert.ok(raw.canPreview && raw.raw);
+  assert.equal(target.querySelector('.mermaid'), null);
+
+  ({ target, engine } = setup());
+  const plain = await engine.show(target, file('flow.mermaid', 'graph TD'));
+  assert.equal(plain.canPreview, false);
+  assert.equal(target.querySelector('code').textContent, 'graph TD');
+});
+
+const PAGE = '<html><head><link rel="stylesheet" href="s.css"><link rel="stylesheet" href="https://x.test/w.css"></head>'
+  + '<body><p>hi</p><script src="a.js"></script><script src="gone.js"></script><img src="i.png"></body></html>';
+const siblings = { 's.css': 'p{color:red}', 'a.js': 'console.log("</script>")', 'i.png': 'PNG' };
+const readRelative = async (path, ref) => (ref in siblings ? new Blob([siblings[ref]]) : null);
+
+test('an HTML file goes into a sandboxed frame as its srcdoc, with its siblings inlined and the shims added', async () => {
+  const { target, engine } = setup({ readRelative });
+  const view = await engine.show(target, file('r.html', PAGE), { path: ['r', 'r.html'] });
+  assert.ok(view.canPreview && view.fill);
+  const frame = target.querySelector('iframe.html-frame');
+  assert.equal(frame.title, 'r.html');
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+  assert.equal(frame.hasAttribute('src'), false);
+  const html = frame.getAttribute('srcdoc');
+  assert.ok(html.startsWith('<!DOCTYPE html>'));
+  assert.ok(html.indexOf(`(${storageShim})()`) < html.indexOf('<p>hi</p>')); // storage first, so the page can use it
+  assert.ok(html.indexOf(`(${interceptLinks})()`) > html.indexOf('<p>hi</p>'));
+  assert.match(html, /<style>p\{color:red\}<\/style>/);
+  assert.match(html, /<script>console\.log\("<\\\/script>"\)<\/script>/); // the closing tag inside a script cannot end it
+  assert.match(html, /<img src="data:[^"]*;base64,/);
+  assert.match(html, /href="https:\/\/x\.test\/w\.css"/); // a web stylesheet stays a link
+  assert.match(html, /<script src="gone\.js">/); // so does one the host cannot find
+
+  const raw = await engine.show(target, file('r.html', PAGE), { raw: true });
+  assert.equal(raw.fill, false);
+  assert.equal(target.querySelector('iframe'), null);
+  assert.equal(target.querySelector('code').textContent, PAGE);
+});
+
+test('with htmlFrameUrl the page is loaded and sent the file as text; its links go to the host', async () => {
+  const opened = [];
+  const host = { readRelative, resolveLink: (path, href) => (href === 'b.md' ? { path: ['r', 'b.md'] } : null), navigate: (p) => opened.push(p) };
+  const { target, engine } = setup(host, { htmlFrameUrl: 'html-frame.html' });
+  await engine.show(target, file('r.html', PAGE), { path: ['r', 'r.html'] });
+  const frame = target.querySelector('iframe');
+  assert.equal(frame.getAttribute('src'), 'html-frame.html');
+  assert.equal(frame.hasAttribute('srcdoc'), false);
+  const sent = [];
+  frame.contentWindow.postMessage = (m) => sent.push(m);
+  frame.dispatchEvent(new target.ownerDocument.defaultView.Event('load'));
+  assert.equal(sent.length, 1);
+  assert.ok(!sent[0].includes('(function storageShim') && !sent[0].includes('interceptLinks')); // the sandbox page brings the shims
+
+  const win = target.ownerDocument.defaultView;
+  const post = (data, source) => win.dispatchEvent(new win.MessageEvent('message', { data, source }));
+  post({ link: 'b.md' }, frame.contentWindow);
+  post({ link: 'https://x.test' }, frame.contentWindow); // not relative
+  post({ link: 'b.md' }, null); // not from the frame
+  assert.deepEqual(opened, [['r', 'b.md']]);
+  engine.dispose();
+  post({ link: 'b.md' }, frame.contentWindow);
+  assert.equal(opened.length, 1); // no listener left
+});
+
+test('an HTML show that another show replaced leaves no frame behind', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { target, engine } = setup({ readRelative: () => gate });
+  const first = engine.show(target, file('r.html', PAGE), { path: ['r', 'r.html'] });
+  await settle();
+  await engine.show(target, file('a.json', '{}'));
+  release(new Blob(['x']));
+  await first;
+  assert.equal(target.querySelector('iframe'), null);
+  assert.ok(target.querySelector('.json-tree'));
+});
+
+test("the extension's sandbox page holds the same two shim functions as the engine", () => {
+  const page = readFileSync(new URL('../viewer/html-frame.html', import.meta.url), 'utf8');
+  assert.ok(page.includes(String(storageShim)));
+  assert.ok(page.includes(String(interceptLinks)));
+});
+
+/* ── Audio and video ──────────────────────────────────────────────────── */
+
+test('mp3 and mp4 play in the browser player from an object URL; Raw and Copy do nothing', async () => {
+  const sent = [];
+  const before = made.length;
+  const { target, engine } = setup({ copy: async (t) => sent.push(t) });
+  let view = await engine.show(target, new File([new Uint8Array(2048)], 'a.mp3'));
+  assert.deepEqual([view.label, view.canPreview, view.copy], ['MP3', false, 'none']);
+  const audio = target.querySelector('audio.picture');
+  assert.equal(audio.controls, true);
+  assert.equal(audio.preload, 'metadata');
+  assert.equal(audio.getAttribute('src'), `blob:test/${before + 1}`);
+
+  view = await engine.show(target, new File([new Uint8Array(10)], 'v.mp4'), { raw: true });
+  assert.ok(view.raw);
+  assert.ok(target.querySelector('video.picture'));
+  assert.equal(target.querySelector('code'), null);
+  assert.ok(revoked.includes(`blob:test/${before + 1}`)); // the first player's URL went with it
+
+  await engine.copy();
+  assert.deepEqual(sent, []);
+});
+
+test('the target gets the doctree class that engine.css styles', async () => {
+  const { target, engine } = setup();
+  assert.equal(target.classList.contains('doctree'), false);
+  await engine.show(target, file('a.txt', 'x'));
+  assert.equal(target.classList.contains('doctree'), true);
 });

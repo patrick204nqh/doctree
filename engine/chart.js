@@ -6,16 +6,19 @@
  * A point is { label, n, share, pick }: its name, its count, its share of the filled rows (0 to 1) and
  * whatever the caller wants handed back when the point is picked.
  */
-import { niceTicks } from '../engine/core.js';
+import { niceTicks } from './core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
-const html = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
-const svg = (tag, attrs, ...kids) => {
-  const el = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
-  el.append(...kids);
-  return el;
-};
+/** Element builders for the document the chart is drawn in. */
+const builders = (doc) => ({
+  html: (tag, props, ...kids) => { const el = Object.assign(doc.createElement(tag), props); el.append(...kids); return el; },
+  svg: (tag, attrs, ...kids) => {
+    const el = doc.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+    el.append(...kids);
+    return el;
+  },
+});
 export const pct = (share) => `${share > 0 && share < 0.01 ? '<1' : Math.round(share * 100)}%`;
 /** The CSS variable holding a point's colour in a donut or its image: eight series colours, then grey for "Other". */
 export const seriesVar = (p, i) => (p.other ? '--series-other' : `--series-${i % 8}`);
@@ -26,6 +29,7 @@ export const describe = (p) => `${p.label} · ${p.n.toLocaleString()} row${p.n =
 
 /** One row per point: name, a bar, the count and its share. A row is a button that picks the point. */
 export function drawBars(body, points, { onPick }) {
+  const { html } = builders(body.ownerDocument);
   const widest = Math.max(1, ...points.map((p) => p.n));
   body.replaceChildren(html('ol', { className: 'chart-bars' }, ...points.map((p) => {
     const fill = html('span', { className: 'bar-fill' });
@@ -46,6 +50,7 @@ export function drawBars(body, points, { onPick }) {
  * `onHover(point)` runs on hover or focus, and `onHover(null)` when it ends.
  */
 export function drawPlot(body, points, { type, width, onPick, onHover }) {
+  const { svg } = builders(body.ownerDocument);
   const H = 200;
   const edge = { l: 46, r: 12, t: 22, b: 30 };
   const W = Math.max(320, width);
@@ -119,6 +124,7 @@ const TAU = Math.PI * 2;
  * A point with `other: true` is hovered but not picked: it stands for every value without a slice of its own.
  */
 export function drawDonut(body, points, { onPick, onHover }) {
+  const { html, svg } = builders(body.ownerDocument);
   const size = 180, mid = size / 2, outer = 84, inner = 54;
   const total = points.reduce((n, p) => n + p.n, 0);
   const at = (r, a) => `${mid + r * Math.sin(a)},${mid - r * Math.cos(a)}`; // angle a runs clockwise from 12 o'clock

@@ -10,7 +10,7 @@ no account, no tracking. Network only for trusted-site links (see `engine/links.
 |---|---|
 | `background/service_worker.js` | Extension lifecycle, folder access, messaging |
 | `content/content_script.js` | In-page glue |
-| `engine/` | Shows one file in one element for a host to drive (`engine.js`), plus the pure logic (`core.js`), link cards and emoji icons; no `chrome.*`, no page globals. Published as `@patrick204nqh/doctree`; spec in `ENGINE.md` |
+| `engine/` | Shows one file in one element for a host to drive (`engine.js`), plus the pure logic (`core.js`), link cards, emoji icons and their CSS (`engine.css`, `theme.css`); no `chrome.*`, no page globals. Published as `@patrick204nqh/doctree`; spec in `ENGINE.md` |
 | `viewer/` | The extension's viewer app, the engine's host: `html-frame.html` runs in a sandboxed frame |
 | `libs/` | Vendored third-party minified JS; each carries its `*.LICENSE*` file here — keep them |
 | `icons/`, `brand/` | Icons and brand assets |

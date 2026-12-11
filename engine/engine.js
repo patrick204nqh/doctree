@@ -3,38 +3,51 @@
  * Shows one file in one element. A host picks the file and owns the folder, the toolbar and the
  * navigation; see ENGINE.md. No browser-extension APIs, no state shared across engines, no fixed element ids.
  *
- * Moved so far: source and plain text, JSON and JSONL, images, Markdown. Any other type shows as text.
+ * Draws Markdown, CSV and TSV tables, JSON and JSONL, Mermaid files, HTML, images, audio and video, and source and plain
+ * text; any other type shows as text.
  *
- * createEngine({ libs, host, allowedUriRegexp, linkCards })
+ * createEngine({ libs, host, allowedUriRegexp, linkCards, htmlFrameUrl })
  *   libs              { hljs, marked, DOMPurify, mermaid }: hljs, marked and DOMPurify are needed for what they show;
- *                     a missing hljs shows code unhighlighted and a missing mermaid leaves a Mermaid fence as code.
+ *                     a missing hljs shows code unhighlighted, and a missing mermaid leaves a Mermaid fence as code and
+ *                     shows a .mmd file as text.
  *   host              what only the host knows (all optional): resolveLink(path, href), resolveUrl(href),
  *                     readRelative(path, ref), navigate(path, anchor), diskLink(path, anchor), isDark(),
- *                     onView(view) before a file is drawn, onMeta(text) when its size is known later, copy(text, html).
+ *                     onView(view) before a file is drawn, onMeta(text) when its size is known later, copy(text, html),
+ *                     store { get, set, remove } and scope() for what a table remembers (flags, hidden columns, rows per
+ *                     page, wrapped cells); scope() prefixes the keys, so one file in two folders keeps two sets.
  *   allowedUriRegexp  DOMPurify's ALLOWED_URI_REGEXP for Markdown; SAFE_URI by default.
  *   linkCards         false (default), true or { sites }: marks trusted-site links and shows hover cards read from
  *                     those sites. The engine's only network use.
+ *   htmlFrameUrl      a page that writes the HTML it is sent into itself (the extension's sandbox page, which postMessages
+ *                     the file in and takes links out). By default an HTML file goes into the frame as its srcdoc, with the
+ *                     two scripts from frame-shim.js added; srcdoc inherits the embedding page's CSP.
  */
 import {
-  fileInfo, formatSize, prettyJson, IMAGE_EXTS, svgSize, splitFrontmatter, escapeAttr, isRelativeLink, isHexColor, DEFAULT_SITES,
+  fileInfo, formatSize, prettyJson, IMAGE_EXTS, MEDIA_TAGS, svgSize, splitFrontmatter, escapeAttr, isRelativeLink, isHexColor, DEFAULT_SITES,
 } from './core.js';
 import { decorateLinks, attachLinkCards } from './links.js';
 import { emojify } from './emoji.js';
+import { renderTable } from './table.js';
+import { flash } from './menu.js';
+import { storageShim, interceptLinks } from './frame-shim.js';
 
 const TEXT_CAP = 256 * 1024; // bytes shown before "Show all"
 const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (JSON); highlighting stops at twice this
 const JSON_NODE_CAP = 20000; // tree rows built before falling back to the indented text
-const PREVIEW = new Set(['md', 'svg', 'json', 'jsonl']); // types with a preview; the others show their text
-const UNCAPPED = new Set(['md', 'svg']); // previewed at any size
+const TABLE_CAP = 5 * FORMAT_CAP; // CSV and TSV are shown as a table up to this size
+const PREVIEW = new Set(['md', 'html', 'svg', 'json', 'jsonl', 'csv', 'tsv', 'mmd', 'mermaid']); // types with a preview; the others show their text
+const UNCAPPED = new Set(['md', 'html', 'svg']); // previewed at any size
+const DIAGRAM = new Set(['mmd', 'mermaid']); // one Mermaid diagram per file
 
 /** Links Markdown may keep: web links, mail and relative references. Not file:, blob: or chrome-extension:. */
 export const SAFE_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
-export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, linkCards = false }) {
+export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, linkCards = false, htmlFrameUrl = null }) {
   let blobUrls = []; // object URLs to revoke on the next file
-  let current = null; // { file, ext, path } of the open file, for copy and links
+  let current = null; // { file, ext, path, target, tableCopy } of the open file, for copy, links and the table filter
   let off = null; // removes the listeners of the open target
   let seq = 0; // a show is stale once another show or dispose has run
+  const tableStates = new Map(); // file path → its table's filter, sort, page and selection; kept so a reload puts you back
 
   function dispose() {
     seq++;
@@ -56,12 +69,16 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
   /** Show `file` (a Blob with a name) in `target`; `path` is its path in the host's folder. Resolves when it is on screen. */
   async function show(target, file, { raw = false, path = [] } = {}) {
     dispose();
+    target.classList.add('doctree'); // engine.css styles what is under it
     const id = seq;
     const doc = target.ownerDocument;
     const info = fileInfo(file.name);
-    const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= FORMAT_CAP);
+    const delim = info.ext === 'csv' ? ',' : info.ext === 'tsv' ? '\t' : null;
+    const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= (delim ? TABLE_CAP : FORMAT_CAP))
+      && !(DIAGRAM.has(info.ext) && !libs.mermaid); // a diagram needs mermaid
     const image = IMAGE_EXTS.has(info.ext) && !(info.ext === 'svg' && raw);
-    current = { file, ext: info.ext, path };
+    const media = Object.hasOwn(MEDIA_TAGS, info.ext); // audio and video have no text to show or copy, so Raw changes nothing
+    current = { file, ext: info.ext, path, target, tableCopy: null };
     off = attach(target);
 
     const view = {
@@ -69,31 +86,54 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       meta: `${info.label} · ${formatSize(file.size)}`,
       canPreview,
       raw,
-      fill: false,
-      copy: image && info.ext !== 'svg' ? 'image' : 'text',
+      fill: info.ext === 'html' && canPreview && !raw, // a page fills the whole area
+      copy: media ? 'none' : image && info.ext !== 'svg' ? 'image' : delim && canPreview && !raw ? 'table' : 'text',
     };
     host.onView?.(view); // the host's toolbar can change before a slow render
-    if (image) {
+    if (media) {
+      renderMedia(doc, target, file, info);
+    } else if (image) {
       const dims = await renderImage(doc, target, file, info);
       if (dims) view.meta = [info.label, dims, formatSize(file.size)].join(' · ');
     } else if (canPreview && !raw) {
       const text = await file.text();
       if (id !== seq) return view;
       if (info.ext === 'md') await renderMarkdown(doc, target, text, path, id);
-      else renderJson(doc, target, text, info.ext === 'jsonl');
+      else if (info.ext === 'html') await renderHtml(doc, target, text, path, file, id);
+      else if (DIAGRAM.has(info.ext)) await renderDiagram(doc, target, text);
+      else if (delim) {
+        current.tableCopy = renderTable(doc, target, text, delim, path.join('/'), {
+          store: host.store, scope: host.scope?.() ?? '', states: tableStates, copyText: writeText,
+        });
+      } else renderJson(doc, target, text, info.ext === 'jsonl');
     } else {
       await renderText(doc, target, file, info.lang, id);
     }
     return view;
   }
 
-  /** What the toolbar Copy does for the open file: a picture as an image, anything else as its text. */
+  /** What the toolbar Copy does for the open file: a picture as an image, a table as the rows shown, anything else as its text. */
   async function copy() {
-    if (!current) return;
+    if (!current || Object.hasOwn(MEDIA_TAGS, current.ext)) return;
+    if (current.tableCopy) return writeText(current.tableCopy());
     const { file, ext } = current;
     if (!IMAGE_EXTS.has(ext) || ext === 'svg') return writeText(await file.text());
     const png = ext === 'png' ? Promise.resolve(file.slice(0, file.size, 'image/png')) : toPng(file);
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); // a promise keeps the click's user activation
+  }
+
+  /** Put the cursor in the open table's filter box; false when the open file has none. */
+  function focusFilter() {
+    const box = current?.target.querySelector('.table-bar input');
+    box?.focus();
+    box?.select();
+    return Boolean(box);
+  }
+
+  /** Open a link found in a file: a file or folder the host knows. Anything else is ignored. */
+  function follow(href) {
+    const hit = isRelativeLink(href) && host.resolveLink?.(current?.path ?? [], href);
+    if (hit) host.navigate?.(hit.path, hit.anchor);
   }
 
   /** Clicks under `target`: a link inside a file, and a Copy button on a block. Returns the function that stops listening. */
@@ -109,8 +149,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       const link = e.target.closest('a[data-md-link]');
       if (link) {
         e.preventDefault();
-        const hit = isRelativeLink(link.dataset.mdLink) && host.resolveLink?.(current?.path ?? [], link.dataset.mdLink);
-        if (hit) host.navigate?.(hit.path, hit.anchor);
+        follow(link.dataset.mdLink);
         return;
       }
       const btn = e.target.closest('.code-copy');
@@ -124,10 +163,18 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       }
       flash(btn);
     };
+    // A written HTML page posts the links it cannot follow itself (see frame-shim.js)
+    const onMessage = (e) => {
+      const frame = target.querySelector('.html-frame');
+      if (frame && e.source === frame.contentWindow && typeof e.data?.link === 'string') follow(e.data.link);
+    };
+    const win = target.ownerDocument.defaultView;
     target.addEventListener('click', onClick);
+    win.addEventListener('message', onMessage);
     const offCards = linkCards ? attachLinkCards(target) : null;
     return () => {
       target.removeEventListener('click', onClick);
+      win.removeEventListener('message', onMessage);
       offCards?.();
     };
   }
@@ -216,18 +263,81 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
 
   /** Relative images that the host can read become object URLs; the rest stay as written. */
   async function resolveImages(target, path, id) {
-    if (host.resolveUrl || !host.readRelative) return;
+    if (host.resolveUrl) return;
     for (const img of target.querySelectorAll('img[src]')) {
-      const ref = img.getAttribute('src');
-      if (!isRelativeLink(ref)) continue;
-      let blob = null;
-      try { blob = await host.readRelative(path, ref); } catch { /* not readable: the reference stays as written */ }
+      const blob = await readRef(path, img.getAttribute('src'));
       if (id !== seq) return;
       if (!blob) continue;
       const url = URL.createObjectURL(blob);
       blobUrls.push(url);
       img.src = url;
     }
+  }
+
+  /** The file the host holds for a relative reference (image, stylesheet, script), or null: not relative, not found or not readable. */
+  async function readRef(path, ref) {
+    if (!host.readRelative || !ref || !isRelativeLink(ref)) return null;
+    try { return await host.readRelative(path, ref); } catch { return null; } // the reference stays as written
+  }
+
+  /** A .mmd file is one Mermaid diagram. */
+  async function renderDiagram(doc, target, text) {
+    const div = doc.createElement('div');
+    div.className = 'mermaid';
+    div.textContent = text;
+    target.replaceChildren(div);
+    await runMermaid(target);
+  }
+
+  /**
+   * An HTML file in a sandboxed frame: its scripts run, but with no access to the host page or the folder. Relative
+   * stylesheets, scripts and images are read from the host first.
+   */
+  async function renderHtml(doc, target, text, path, file, id) {
+    const html = await inlineResources(doc, text, path);
+    if (id !== seq) return;
+    const frame = doc.createElement('iframe');
+    frame.className = 'html-frame';
+    frame.title = path.at(-1) ?? file.name;
+    frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+    if (htmlFrameUrl) {
+      frame.addEventListener('load', () => frame.contentWindow.postMessage(html, '*'), { once: true });
+      frame.src = htmlFrameUrl;
+    } else {
+      frame.srcdoc = html;
+    }
+    target.replaceChildren(frame);
+  }
+
+  async function inlineResources(doc, html, path) {
+    const { DOMParser } = doc.defaultView;
+    const dataUrl = async (blob) => {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return `data:${blob.type || 'application/octet-stream'};base64,${btoa(binary)}`;
+    };
+    const page = new DOMParser().parseFromString(html, 'text/html'); // parsing runs nothing
+    for (const el of page.querySelectorAll('link[rel~="stylesheet"][href]')) {
+      const blob = await readRef(path, el.getAttribute('href'));
+      if (blob) el.replaceWith(Object.assign(page.createElement('style'), { textContent: await blob.text() }));
+    }
+    for (const el of page.querySelectorAll('script[src]')) {
+      const blob = await readRef(path, el.getAttribute('src'));
+      if (!blob) continue;
+      el.textContent = (await blob.text()).replaceAll('</script', '<\\/script');
+      el.removeAttribute('src');
+    }
+    for (const el of page.querySelectorAll('img[src], source[src]')) {
+      const blob = await readRef(path, el.getAttribute('src'));
+      if (blob) el.src = await dataUrl(blob);
+    }
+    if (!htmlFrameUrl) { // no sandbox page to carry them: the page brings its own storage and link handling
+      const script = (fn) => Object.assign(page.createElement('script'), { textContent: `(${fn})()` });
+      page.head.prepend(script(storageShim));
+      page.body.append(script(interceptLinks));
+    }
+    return '<!DOCTYPE html>' + page.documentElement.outerHTML;
   }
 
   /** The front matter as a row of chips; a value that names a file or folder in the host's folder becomes a link. */
@@ -319,6 +429,18 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     if (info.ext === 'svg') return svgSize(await file.text());
     img.addEventListener('load', () => img.isConnected && host.onMeta?.([info.label, `${img.naturalWidth} × ${img.naturalHeight}`, formatSize(file.size)].join(' · ')), { once: true });
     return null;
+  }
+
+  /** An mp3 or mp4 in the browser's own player; the file is streamed from its object URL, never read into memory. */
+  function renderMedia(doc, target, file, info) {
+    const el = doc.createElement(MEDIA_TAGS[info.ext]);
+    el.className = 'picture';
+    el.controls = true;
+    el.preload = 'metadata';
+    const url = URL.createObjectURL(file);
+    blobUrls.push(url);
+    el.src = url;
+    target.replaceChildren(el);
   }
 
   async function renderText(doc, target, file, lang, id) {
@@ -421,7 +543,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     target.replaceChildren(bar, tree);
   }
 
-  return { show, copy, dispose };
+  return { show, copy, focusFilter, dispose };
 }
 
 /** A code block or quote with a Copy button that shows on hover. */
@@ -436,13 +558,6 @@ function wrapCode(doc, pre) {
   pre.replaceWith(wrap); // does nothing for a block that is not in the page yet
   wrap.append(pre, btn);
   return wrap;
-}
-
-function flash(btn, text = 'Copied', ms = 1200) {
-  btn.dataset.label ??= btn.textContent;
-  btn.textContent = text;
-  clearTimeout(btn.flashTimer);
-  btn.flashTimer = setTimeout(() => { btn.textContent = btn.dataset.label; }, ms);
 }
 
 async function toPng(file) {

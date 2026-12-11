@@ -7,7 +7,7 @@ import { setupMenu, typing } from './dom.js';
 import { setToc, tocOn } from './outline.js';
 import { renderCrumbs } from './crumbs.js';
 import { reloadCurrent } from './reader.js';
-import { focusTableFilter } from './table.js';
+import { engine } from './host.js';
 import { openPalette } from './palette.js';
 import { rescan } from './tree.js';
 import { parseSites, DEFAULT_SITES } from '../engine/core.js';
@@ -143,7 +143,7 @@ document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || typing()) return;
   switch (e.key) {
     case '\\': if (state.rootHandle) toggleTree(); break;
-    case '/': if (focusTableFilter()) e.preventDefault(); break;
+    case '/': if (engine.focusFilter()) e.preventDefault(); break;
     case 'o': apply('outline', tocOn() ? 'off' : 'on'); break;
     case 'w': apply('width', PREFS.width.get() === 'full' ? 'contained' : 'full'); break;
     case 'r': if (!modeSwitch.hidden) modeSwitch.querySelector('[aria-pressed="false"]').click(); break;
