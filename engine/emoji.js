@@ -58,8 +58,8 @@ export function shortcode(name) {
   return null;
 }
 
-function iconEl(name, { file, color }) {
-  const el = document.createElement('span');
+function iconEl(doc, name, { file, color }) {
+  const el = doc.createElement('span');
   el.className = 'emoji-icon';
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', name);
@@ -73,21 +73,22 @@ function iconEl(name, { file, color }) {
 
 /** Replace each known `:name:` in the text under `root`, leaving code, pre and diagrams alone. */
 export function emojify(root) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const doc = root.ownerDocument;
+  const walker = doc.createTreeWalker(root, 4); // 4 = NodeFilter.SHOW_TEXT
   const nodes = [];
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (n.nodeValue.includes(':') && !n.parentElement.closest(SKIP)) nodes.push(n);
   }
   for (const node of nodes) {
     const text = node.nodeValue;
-    const out = document.createDocumentFragment();
+    const out = doc.createDocumentFragment();
     let last = 0;
     let hit = false;
     for (const m of text.matchAll(SHORTCODE)) {
       const found = shortcode(m[1]);
       if (!found) continue;
       hit = true;
-      out.append(text.slice(last, m.index), found.char ?? iconEl(m[1], found));
+      out.append(text.slice(last, m.index), found.char ?? iconEl(doc, m[1], found));
       last = m.index + m[0].length;
     }
     if (!hit) continue;

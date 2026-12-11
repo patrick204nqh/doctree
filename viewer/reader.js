@@ -1,47 +1,32 @@
 /**
  * reader.js
- * Opens a file and shows it: navigation (links, history, deep links), Markdown and text
- * rendering, relative images, and reload when the file changes on disk.
+ * Opens a file and shows it: navigation (history, deep links), reload when the file changes on disk, and the
+ * previews the reader still draws itself (CSV and TSV tables, diagrams, HTML, media). The engine (host.js) draws
+ * every other file.
  */
 import { state, bodyEl, fileNameEl, fileMetaEl, modeSwitch, previewBtn, rawBtn, contentWrapper, copyGroup, copyContentBtn } from './state.js';
 import {
-  isRelativeLink, resolveLink, resolvePathArray, splitFrontmatter, resolveUrl, escapeAttr, PURIFY_CONFIG, isHexColor,
-  hashToPath, pathToHash, fileInfo, formatSize, prettyJson, stampOf, IMAGE_EXTS, MEDIA_TAGS, svgSize,
-} from './core.js';
-import { flash } from './dom.js';
+  isRelativeLink, resolveLink, resolveUrl, hashToPath, pathToHash, fileInfo, formatSize, stampOf, MEDIA_TAGS,
+} from '../engine/core.js';
 import { renderTable } from './table.js';
 import { buildToc } from './outline.js';
 import { renderCrumbs } from './crumbs.js';
 import { highlightActiveByPath } from './tree.js';
 import { rememberRecent } from './palette.js';
 import { isDark } from './settings.js';
-import { decorateLinks } from './links.js';
-import { emojify } from './emoji.js';
+import { engine, host, navigateToHandle, fileAt } from './host.js';
 
-const TEXT_CAP = 256 * 1024; // bytes shown before "Show all"
-const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (JSON, Mermaid); highlighting stops at twice this
+const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (Mermaid)
 const TABLE_CAP = 5 * FORMAT_CAP; // CSV and TSV are shown as a table up to this size
 const RELOAD_CHECK_MS = 2000;
 let blobUrls = []; // object URLs to revoke on next file load
 let rawPath = null; // path of the file the reader switched to its raw text
 let tableCopy = null; // the open CSV/TSV table's rows as shown (filtered, sorted), for Copy; null for any other file
+let engineShown = false; // the open file was drawn by the engine
 let removed = false; // the open file is gone from disk; its last copy stays on screen
 const leftAt = new Map(); // hash of a file → scroll position when the reader left it, so Back lands where they were
 
 /* ── Navigation: links, history, deep links ─────────────────────────────── */
-bodyEl.addEventListener('click', (e) => {
-  const anchor = e.target.closest('a[data-anchor]');
-  if (anchor) {
-    e.preventDefault();
-    const id = anchor.dataset.anchor.slice(1);
-    if (id) bodyEl.querySelector('#' + CSS.escape(id))?.scrollIntoView();
-    return;
-  }
-  const a = e.target.closest('a[data-md-link]');
-  if (!a) return;
-  e.preventDefault();
-  followLink(a.dataset.mdLink);
-});
 
 /** Open a link found in a file: a file or folder in the open folder. Anything else is ignored. */
 function followLink(href) {
@@ -79,16 +64,6 @@ export async function openPath(pathArr, historyMode, anchor) {
   else if (historyMode === 'push' && location.hash !== hash) history.pushState(null, '', hash);
 }
 
-/** Navigate from a root FileSystemDirectoryHandle to a file by path array. */
-async function navigateToHandle(rootDirHandle, pathArr) {
-  // pathArr[0] is the root dir name itself, skip it
-  let handle = rootDirHandle;
-  for (let i = 1; i < pathArr.length - 1; i++) {
-    handle = await handle.getDirectoryHandle(pathArr[i]);
-  }
-  return await handle.getFileHandle(pathArr[pathArr.length - 1]);
-}
-
 /* ── Reload the open file when it changes on disk ───────────────────────── */
 
 export async function reloadCurrent() {
@@ -115,6 +90,7 @@ setInterval(async () => {
 async function loadFileHandle(handle, pathArr) {
   removed = false;
   revokeBlobUrls();
+  engine.dispose();
 
   try {
     const file = await handle.getFile();
@@ -136,9 +112,6 @@ async function loadFileHandle(handle, pathArr) {
 }
 
 /* Preview | Raw: a file with a preview opens in it; the switch (or "r") shows the text on disk. */
-const PREVIEW = new Set(['md', 'html', 'svg', 'csv', 'tsv', 'json', 'jsonl', 'mmd', 'mermaid']);
-const UNCAPPED = new Set(['md', 'html', 'svg']); // previewed at any size
-
 function setRaw(raw) {
   const key = state.currentPath.join('/');
   if ((rawPath === key) === raw) return;
@@ -148,64 +121,48 @@ function setRaw(raw) {
 previewBtn.addEventListener('click', () => setRaw(false));
 rawBtn.addEventListener('click', () => setRaw(true));
 
-/** The open file on the clipboard: a picture as an image (PNG, the one bitmap type Chrome accepts), a table as the rows shown, anything else as its text on disk. */
+/** The open file on the clipboard: a picture as an image, a table as the rows shown, anything else as its text on disk. */
 export async function copyCurrent() {
   if (tableCopy) return navigator.clipboard.writeText(tableCopy());
-  const file = await state.currentHandle.getFile();
-  const ext = fileInfo(file.name).ext;
-  if (!IMAGE_EXTS.has(ext) || ext === 'svg') return navigator.clipboard.writeText(await file.text());
-  const png = ext === 'png' ? Promise.resolve(file.slice(0, file.size, 'image/png')) : toPng(file);
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); // a promise keeps the click's user activation
+  if (engineShown) return engine.copy();
+  return navigator.clipboard.writeText(await (await state.currentHandle.getFile()).text());
 }
 
-async function toPng(file) {
-  const bmp = await createImageBitmap(file);
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
-  canvas.getContext('2d').drawImage(bmp, 0, 0);
-  return canvas.convertToBlob({ type: 'image/png' });
-}
+/** Previews the reader draws itself; every other file, and these in Raw or past their size cap, go to the engine. */
+const OWN_PREVIEW = new Set(['html', 'csv', 'tsv', 'mmd', 'mermaid']);
 
 async function renderFile(file, info, pathArr) {
-  const cap = info.ext === 'csv' || info.ext === 'tsv' ? TABLE_CAP : FORMAT_CAP;
-  const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= cap);
   const raw = rawPath === pathArr.join('/');
+  const table = info.ext === 'csv' || info.ext === 'tsv';
+  const media = Object.hasOwn(MEDIA_TAGS, info.ext);
+  const preview = OWN_PREVIEW.has(info.ext) && !raw && (info.ext === 'html' || file.size <= (table ? TABLE_CAP : FORMAT_CAP));
+  tableCopy = null;
+  engineShown = !media && !preview;
+
+  if (engineShown) {
+    await engine.show(bodyEl, file, { raw, path: pathArr });
+    buildToc();
+    return;
+  }
+
   fileMetaEl.textContent = `${info.label} · ${formatSize(file.size)}`;
   fileMetaEl.hidden = false;
-  modeSwitch.hidden = !canPreview;
+  modeSwitch.hidden = media;
   previewBtn.setAttribute('aria-pressed', String(!raw));
   rawBtn.setAttribute('aria-pressed', String(raw));
-  contentWrapper.classList.toggle('fill', canPreview && !raw && info.ext === 'html');
-
-  const image = IMAGE_EXTS.has(info.ext) && !(info.ext === 'svg' && raw);
-  const media = Object.hasOwn(MEDIA_TAGS, info.ext);
+  contentWrapper.classList.toggle('fill', info.ext === 'html');
   copyContentBtn.disabled = media;
-  copyContentBtn.title = image && info.ext !== 'svg' ? 'Copy the image' : "Copy the file's text";
-  tableCopy = null;
+  copyContentBtn.title = "Copy the file's text";
   if (media) {
     renderMedia(file, info);
     buildToc();
     return;
   }
-  if (image) {
-    await renderImage(file, info);
-    buildToc();
-    return;
-  }
 
-  if (info.ext === 'md' && !raw) {
-    await renderMarkdown(await file.text(), { mode: 'folder' });
-    await resolveImages(pathArr);
-    return;
-  }
-  if (canPreview && !raw) {
-    const text = await file.text();
-    if (info.ext === 'html') await renderHtml(text, pathArr);
-    else if (info.ext === 'mmd' || info.ext === 'mermaid') await renderDiagram(text);
-    else if (info.ext === 'csv' || info.ext === 'tsv') tableCopy = renderTable(text, info.ext === 'csv' ? ',' : '\t', pathArr.join('/'));
-    else renderJson(text, info.ext === 'jsonl');
-  } else {
-    await renderText(file, info.lang);
-  }
+  const text = await file.text();
+  if (info.ext === 'html') await renderHtml(text, pathArr);
+  else if (table) tableCopy = renderTable(text, info.ext === 'csv' ? ',' : '\t', pathArr.join('/'));
+  else await renderDiagram(text);
   buildToc();
 }
 
@@ -232,7 +189,9 @@ export function loadFromStorage(url) {
       }
     }
 
-    await renderMarkdown(markdown, { mode: 'single', baseDir });
+    host.resolveUrl = (href) => resolveUrl(href, baseDir); // links and images point at files next to the one opened
+    await engine.show(bodyEl, new File([markdown], 'document.md'), { path: [] });
+    buildToc();
     contentWrapper.scrollTop = 0;
   });
 
@@ -242,85 +201,6 @@ export function loadFromStorage(url) {
 }
 
 /* ── Render ─────────────────────────────────────────────────────────────── */
-async function renderMarkdown(markdown, { mode, baseDir }) {
-  const renderer = new marked.Renderer();
-
-  if (mode === 'single') {
-    renderer.image = function ({ href, title, text }) {
-      const src = resolveUrl(href, baseDir);
-      const titleAttr = title ? ` title="${escapeAttr(title)}"` : '';
-      return `<img src="${escapeAttr(src)}" alt="${escapeAttr(text)}"${titleAttr}>`;
-    };
-    renderer.link = function ({ href, title, text }) {
-      const resolved = resolveUrl(href, baseDir);
-      const titleAttr = title ? ` title="${escapeAttr(title)}"` : '';
-      const target = /^https?:/.test(resolved)
-        ? ' target="_blank" rel="noopener noreferrer"' : '';
-      return `<a href="${escapeAttr(resolved)}"${titleAttr}${target}>${text}</a>`;
-    };
-  }
-
-  if (mode === 'folder') {
-    // Mark internal links for JS navigation; open external links in new tab
-    renderer.link = function ({ href, title, text }) {
-      const titleAttr = title ? ` title="${escapeAttr(title)}"` : '';
-      const url = escapeAttr(href);
-      if (/^https?:/.test(href)) {
-        return `<a href="${url}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
-      }
-      if (href.startsWith('#')) return `<a href="${url}" data-anchor="${url}"${titleAttr}>${text}</a>`;
-      if (isRelativeLink(href)) return `<a href="#" data-md-link="${url}"${titleAttr}>${text}</a>`;
-      return `<a href="${url}"${titleAttr}>${text}</a>`;
-    };
-  }
-
-  // A quote keeps its Markdown source, so its Copy button pastes code, emphasis and lists as written
-  renderer.blockquote = function (token) {
-    let md = token.text;
-    // a reference link's definition sits outside the quote: write the link inline
-    marked.walkTokens(token.tokens, (t) => {
-      if (t.type === 'link' && t.raw.endsWith(']')) md = md.replace(t.raw, () => `[${t.text}](${t.href})`);
-    });
-    return `<blockquote data-md="${escapeAttr(md)}">\n${this.parser.parse(token.tokens)}</blockquote>\n`;
-  };
-
-  const { fields, body } = splitFrontmatter(markdown);
-  bodyEl.innerHTML = DOMPurify.sanitize(marked.parse(body, { renderer, gfm: true, breaks: false }), PURIFY_CONFIG);
-  decorateLinks(bodyEl);
-  emojify(bodyEl);
-  // `#E600E6` in inline code gets a swatch of that color (CSSOM, so no inline style reaches the sanitizer)
-  bodyEl.querySelectorAll('code').forEach((el) => {
-    if (el.closest('pre') || !isHexColor(el.textContent)) return;
-    const dot = document.createElement('span');
-    dot.className = 'color-dot';
-    dot.style.backgroundColor = el.textContent;
-    el.append(dot);
-  });
-  if (fields.length) bodyEl.prepend(frontmatterCard(fields));
-  buildToc();
-
-  // Convert fenced mermaid blocks
-  bodyEl.querySelectorAll('pre > code.language-mermaid').forEach((codeEl) => {
-    const div = document.createElement('div');
-    div.className = 'mermaid';
-    div.textContent = codeEl.textContent;
-    codeEl.parentElement.replaceWith(div);
-  });
-
-  // Highlight fenced code
-  bodyEl.querySelectorAll('pre > code[class^="language-"]').forEach((el) => {
-    if (hljs.getLanguage(el.className.slice(9))) hljs.highlightElement(el);
-  });
-
-  // A Copy button on each code block and each quote (a quote holding a code block already has one; a nested quote rides on its outer one)
-  bodyEl.querySelectorAll('pre').forEach(wrapCode);
-  bodyEl.querySelectorAll('blockquote').forEach((q) => {
-    if (!q.parentElement.closest('blockquote') && !q.querySelector('pre')) wrapCode(q);
-  });
-
-  await runMermaid();
-}
-
 async function runMermaid() {
   mermaid.initialize({
     startOnLoad: false,
@@ -330,23 +210,6 @@ async function runMermaid() {
   await mermaid.run({ querySelector: '.mermaid' }).catch((err) => {
     console.error('[Doctree] mermaid:', err);
   });
-}
-
-/** A picture scaled to fit, with its pixel size in the toolbar. Inside an <img> an SVG cannot run scripts or load anything. */
-async function renderImage(file, info) {
-  const img = document.createElement('img');
-  img.alt = file.name;
-  img.className = 'picture';
-  const url = URL.createObjectURL(info.ext === 'svg' ? file.slice(0, file.size, 'image/svg+xml') : file);
-  blobUrls.push(url);
-  img.src = url;
-  bodyEl.replaceChildren(img);
-
-  const showSize = (dims) => { fileMetaEl.textContent = [info.label, dims, formatSize(file.size)].join(' · '); };
-  // An SVG reports its declared size (an <img> would say 150 × 150 for one with none); a bitmap reports what it decoded to.
-  const declared = info.ext === 'svg' ? svgSize(await file.text()) : null;
-  if (declared) showSize(declared);
-  else if (info.ext !== 'svg') img.addEventListener('load', () => img.isConnected && showSize(`${img.naturalWidth} × ${img.naturalHeight}`), { once: true });
 }
 
 /** An mp3 or mp4 in the browser's own player; the file is streamed from its blob URL, never read into memory. */
@@ -359,190 +222,6 @@ function renderMedia(file, info) {
   blobUrls.push(url);
   el.src = url;
   bodyEl.replaceChildren(el);
-}
-
-async function renderText(file, lang) {
-  const capped = file.size > TEXT_CAP;
-  const code = renderCode(await (capped ? file.slice(0, TEXT_CAP) : file).text(), lang);
-  if (!capped) return;
-
-  const btn = document.createElement('button');
-  btn.className = 'btn';
-  btn.textContent = `Showing the first ${TEXT_CAP / 1024} KB of ${Math.ceil(file.size / 1024)} KB. Show all`;
-  btn.addEventListener('click', async () => {
-    setCode(code, await file.text(), lang);
-    btn.remove();
-  });
-  bodyEl.append(btn);
-}
-
-function renderCode(text, lang) {
-  const code = document.createElement('code');
-  setCode(code, text, lang);
-  const pre = document.createElement('pre');
-  pre.append(code);
-  bodyEl.replaceChildren(wrapCode(pre));
-  return code;
-}
-
-function setCode(el, text, lang) {
-  if (lang && hljs.getLanguage(lang) && text.length <= 2 * FORMAT_CAP) {
-    el.innerHTML = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value; // output is escaped
-  } else {
-    el.textContent = text;
-  }
-}
-
-/** A code block or quote with a Copy button that shows on hover. */
-function wrapCode(pre) {
-  const wrap = document.createElement('div');
-  wrap.className = 'code-block';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'btn code-copy';
-  btn.textContent = 'Copy';
-  btn.title = 'Copy this block';
-  pre.replaceWith(wrap); // does nothing for a block that is not in the page yet
-  wrap.append(pre, btn);
-  return wrap;
-}
-
-/** A link to a file in the open folder → its file:// URL, or its path from the folder root when the folder's location on disk is not set. Null when nothing is there. */
-function diskLink(href) {
-  const hit = resolveLink(state.allFiles, state.currentPath, href);
-  if (!hit) return null;
-  const rel = hit.path.slice(1).join('/');
-  const base = state.currentFolder?.base;
-  return (base ? 'file://' + encodeURI(`${base}/${rel}`) : rel) + (hit.anchor ? '#' + hit.anchor : '');
-}
-
-/** A quote's Markdown for the plain-text copy: links stay as written, except a relative link, which becomes its file:// path or path from the folder root (a relative path breaks once pasted). */
-function quoteText(md) {
-  marked.walkTokens(marked.lexer(md), (t) => {
-    if (t.type !== 'link' || !isRelativeLink(t.href)) return;
-    const href = diskLink(t.href);
-    if (href) md = md.replace(t.raw, () => `[${t.text}](${href})`);
-  });
-  return md;
-}
-
-/**
- * What a block's Copy button puts on the clipboard. A quote's plain text is its Markdown source, links included; a code
- * block's is its text. text/html keeps each link as a real link (Slack, Confluence, Gmail and GitHub paste that as a
- * hyperlink); a block with no link copies as plain text only.
- */
-function blockClip(block) {
-  const md = block.dataset.md;
-  if (!block.querySelector('a[href]')) return { text: md ?? block.innerText.replace(/\n$/, '') };
-  const copy = block.cloneNode(true);
-  copy.querySelectorAll('.color-dot').forEach((d) => d.remove());
-  copy.querySelectorAll('.emoji-icon').forEach((i) => i.replaceWith(i.dataset.shortcode)); // an icon pastes as its :name:
-  for (const a of copy.querySelectorAll('a[href]')) {
-    const md = a.dataset.mdLink;
-    const href = (md != null && isRelativeLink(md) && diskLink(md)) || md || a.getAttribute('href');
-    const label = a.matches('.video-card') ? '' : a.textContent.trim(); // a video card's text is its title and channel, not the link's
-    const plain = document.createElement('a');
-    plain.href = href;
-    plain.textContent = label || href;
-    a.replaceWith(plain);
-  }
-  const html = copy.innerHTML;
-  if (md != null) return { text: quoteText(md), html };
-  for (const a of copy.querySelectorAll('a')) a.replaceWith(a.textContent);
-  // innerText needs a rendered element to keep paragraph breaks; keep the clone off screen
-  const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:-99999px;top:0;width:600px';
-  host.append(copy);
-  document.body.append(host);
-  const text = copy.innerText.replace(/\n$/, '');
-  host.remove();
-  return { text, html };
-}
-
-bodyEl.addEventListener('click', async (e) => {
-  const btn = e.target.closest('.code-copy');
-  if (!btn) return;
-  try {
-    const { text, html } = blockClip(btn.previousElementSibling);
-    if (html) {
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-        'text/html': new Blob([html], { type: 'text/html' }),
-      })]);
-    } else {
-      await navigator.clipboard.writeText(text);
-    }
-  } catch (err) {
-    console.warn('[Doctree] copy failed:', err);
-    return;
-  }
-  flash(btn);
-});
-
-const JSON_NODE_CAP = 20000; // tree rows built before falling back to the indented text
-
-/** JSON or JSONL as a tree whose objects and arrays fold. Text that does not parse, or is too big, shows indented. */
-function renderJson(text, lines) {
-  let count = 0;
-  const el = (tag, cls, txt) => {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (txt !== undefined) e.textContent = txt;
-    return e;
-  };
-  const label = (key) => (key === null ? [] : [el('span', 'jk', typeof key === 'number' ? String(key) : JSON.stringify(key)), el('span', 'jp', ': ')]);
-  const scalar = (v) => {
-    const kind = v === null ? 'null' : typeof v;
-    return el('span', 'j-' + kind, kind === 'string' ? JSON.stringify(v) : String(v));
-  };
-  const node = (key, value, depth) => {
-    if (++count > JSON_NODE_CAP) throw new RangeError('too big');
-    const isArr = Array.isArray(value);
-    const entries = value !== null && typeof value === 'object'
-      ? (isArr ? value.map((v, i) => [i, v]) : Object.entries(value)) : null;
-    if (!entries?.length) {
-      const row = el('div', 'jl');
-      row.append(...label(key), entries ? el('span', 'jp', isArr ? '[]' : '{}') : scalar(value));
-      return row;
-    }
-    const [open, close] = isArr ? ['[', ']'] : ['{', '}'];
-    const details = el('details', 'jn');
-    details.open = depth < 2;
-    const summary = el('summary');
-    summary.append(...label(key), el('span', 'jp', open),
-      el('span', 'jhint', ` ${entries.length} ${isArr ? 'items' : 'keys'} ${close}`));
-    const kids = el('div', 'jc');
-    kids.append(...entries.map(([k, v]) => node(k, v, depth + 1)));
-    details.append(summary, kids, el('div', 'jclose', close));
-    return details;
-  };
-
-  const tree = el('div', 'json-tree');
-  try {
-    if (lines) {
-      text.split(/\r?\n/).filter((l) => l.trim()).forEach((l, i) => {
-        let parsed;
-        try { parsed = JSON.parse(l); } catch { parsed = undefined; }
-        const rec = el('div', 'jrec');
-        rec.append(el('span', 'jidx', String(i + 1)), parsed === undefined ? el('div', 'jl j-bad', l) : node(null, parsed, 1));
-        tree.append(rec);
-      });
-    } else {
-      tree.append(node(null, JSON.parse(text), 0));
-    }
-  } catch {
-    renderCode(prettyJson(text, lines), 'json');
-    return;
-  }
-
-  const bar = el('div', 'json-bar');
-  for (const [name, open] of [['Expand all', true], ['Collapse all', false]]) {
-    const btn = el('button', 'btn', name);
-    btn.type = 'button';
-    btn.addEventListener('click', () => tree.querySelectorAll('details').forEach((d) => { d.open = open; }));
-    bar.append(btn);
-  }
-  bodyEl.replaceChildren(bar, tree);
 }
 
 /** A .mmd file is one Mermaid diagram. */
@@ -593,51 +272,6 @@ async function inlineResources(html, filePath) {
     if (file) el.src = await dataUrl(file);
   }
   return '<!DOCTYPE html>' + doc.documentElement.outerHTML;
-}
-
-function frontmatterCard(fields) {
-  const card = document.createElement('div');
-  card.className = 'fm';
-  for (const [key, value] of fields) {
-    const chip = document.createElement('span');
-    const label = document.createElement('b');
-    label.textContent = key;
-    chip.append(label, fieldLink(value) ?? value);
-    if (key === 'status') chip.dataset.status = value;
-    card.append(chip);
-  }
-  return card;
-}
-
-/** A frontmatter value that names a file or folder in the open folder (next_runbook: ../b/draft.md) becomes a link; else null. */
-function fieldLink(value) {
-  if (!state.rootHandle || !isRelativeLink(value) || !resolveLink(state.allFiles, state.currentPath, value)) return null;
-  const a = document.createElement('a');
-  a.href = '#';
-  a.dataset.mdLink = value;
-  a.textContent = value;
-  return a;
-}
-
-/** The file in the open folder that a relative reference points at (image, stylesheet, script), or null. */
-async function fileAt(filePath, ref) {
-  if (!ref || !isRelativeLink(ref) || !state.rootHandle) return null;
-  try {
-    return await (await navigateToHandle(state.rootHandle, resolvePathArray(filePath, ref))).getFile();
-  } catch {
-    return null; // not found: the reference stays as written
-  }
-}
-
-/** Folder mode: point relative images at blob URLs read from the folder. */
-async function resolveImages(filePath) {
-  for (const img of bodyEl.querySelectorAll('img[src]')) {
-    const file = await fileAt(filePath, img.getAttribute('src'));
-    if (!file) continue;
-    const url = URL.createObjectURL(file);
-    blobUrls.push(url);
-    img.src = url;
-  }
 }
 
 export function setTitle(name) {

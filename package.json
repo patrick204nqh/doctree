@@ -8,10 +8,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./core": "./viewer/core.js"
+    "./core": "./engine/core.js"
   },
   "files": [
-    "viewer/core.js"
+    "engine/core.js"
   ],
   "publishConfig": {
     "access": "public"
@@ -19,6 +19,12 @@
   "scripts": {
     "test": "node --test 'test/*.test.js'",
     "screenshots": "node scripts/screenshots.mjs",
-    "package": "rm -f doctree.zip && zip -r doctree.zip manifest.json background content viewer libs icons LICENSE THIRD_PARTY_NOTICES -x '*.DS_Store'"
+    "package": "rm -f doctree.zip && zip -r doctree.zip manifest.json background content viewer engine libs icons LICENSE THIRD_PARTY_NOTICES -x '*.DS_Store'"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

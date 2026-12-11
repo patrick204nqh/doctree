@@ -5,7 +5,7 @@
  */
 import { state, treeEl, sidebar, mainEl, resizeHandle, pref } from './state.js';
 import { icon, textSpan, ICON_FOLDER, ICON_FILE } from './dom.js';
-import { buildTree, flatten, signature, findIndex, splitName, EXT_LABEL } from './core.js';
+import { buildTree, flatten, signature, findIndex, splitName, EXT_LABEL } from '../engine/core.js';
 import { setTreeShown } from './settings.js';
 import { openPath } from './reader.js';
 

@@ -5,7 +5,7 @@
  */
 import { state, fileNameEl, pref } from './state.js';
 import { icon, textSpan, menuArrows, placeMenu, ICON_FOLDER, ICON_FILE } from './dom.js';
-import { folderItems, firstFileIn } from './core.js';
+import { folderItems, firstFileIn } from '../engine/core.js';
 import { openPath } from './reader.js';
 import { revealFolder } from './tree.js';
 

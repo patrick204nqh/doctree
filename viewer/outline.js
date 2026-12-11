@@ -3,7 +3,7 @@
  * h1–h3 of the open file in a right-hand panel, hidden until asked for.
  */
 import { bodyEl, contentWrapper, pref } from './state.js';
-import { headingIds } from './core.js';
+import { headingIds } from '../engine/core.js';
 
 const tocEl = document.getElementById('toc');
 let tocHeads = []; // h1–h3 of the open file, in order

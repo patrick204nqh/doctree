@@ -1,7 +1,7 @@
 // Run: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as C from '../viewer/core.js';
+import * as C from '../engine/core.js';
 
 const file = (name) => ({ kind: 'file', name });
 const dir = (name, entries) => ({
@@ -408,7 +408,7 @@ test('isHexColor: only a whole hex color counts', () => {
   for (const no of ['#12345', '#GGG', 'E600E6', '#E600E6 x', '#1234567']) assert.ok(!C.isHexColor(no), no);
 });
 
-test('package: ./core export resolves to viewer/core.js', async () => {
+test('package: ./core export resolves to engine/core.js', async () => {
   const pkg = await import('@patrick204nqh/doctree/core');
   assert.equal(pkg.buildTree, C.buildTree);
 });

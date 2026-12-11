@@ -6,7 +6,7 @@
  *
  * `shape` is "bars" (a list of horizontal bars), "columns", "line" or "donut"; `points` are as in chart.js.
  */
-import { niceTicks } from './core.js';
+import { niceTicks } from '../engine/core.js';
 import { pct, seriesVar } from './chart.js';
 
 const W = 1200;

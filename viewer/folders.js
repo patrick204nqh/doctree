@@ -7,7 +7,7 @@ import {
   treeToggleBtn, quickBtn, navGroup, MAC, pref,
 } from './state.js';
 import { textSpan, menuItem, setupMenu, flash } from './dom.js';
-import { buildTree, findIndex, hashToPath, parseBase } from './core.js';
+import { buildTree, findIndex, hashToPath, parseBase } from '../engine/core.js';
 import { renderCrumbs } from './crumbs.js';
 import { renderTree, startRescans } from './tree.js';
 import { openPath, copyCurrent } from './reader.js';

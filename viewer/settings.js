@@ -9,9 +9,8 @@ import { renderCrumbs } from './crumbs.js';
 import { reloadCurrent } from './reader.js';
 import { focusTableFilter } from './table.js';
 import { openPalette } from './palette.js';
-import { getSites, setSites } from './links.js';
 import { rescan } from './tree.js';
-import { parseSites } from './core.js';
+import { parseSites, DEFAULT_SITES } from '../engine/core.js';
 
 const settingsBtn = document.getElementById('settings-btn');
 const settingsMenu = document.getElementById('settings-menu');
@@ -20,6 +19,18 @@ const siteInput = document.getElementById('s-site-input'); // where a site is ty
 
 export function isDark() {
   return document.documentElement.dataset.theme === 'dark';
+}
+
+/** The trusted sites list: the saved one, or the defaults. */
+export const getSites = () => {
+  const saved = pref.get('sites');
+  return saved == null ? DEFAULT_SITES : parseSites(saved);
+};
+
+function setSites(text) {
+  const sites = parseSites(text);
+  if (sites.join() === DEFAULT_SITES.join()) pref.remove('sites');
+  else pref.set('sites', sites.join('\n'));
 }
 
 // theme.js sets theme and width before first paint; each setter saves its choice.
