@@ -1,6 +1,6 @@
 {
   "name": "@patrick204nqh/doctree",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Doctree: a Chrome extension to read a local folder as a tree, and the engine that draws its files (Markdown, tables and charts, JSON, diagrams, HTML, pictures) in any page",
   "keywords": [
     "markdown",
