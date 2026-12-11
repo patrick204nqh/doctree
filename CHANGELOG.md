@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Package: `viewer/core.js` is published as `@patrick204nqh/doctree/core` (tree building, CSV and JSON parsing, front matter, link resolution). The extension is unchanged.
+
 ## 1.6.0 — 2026-12-11
 
 - Settings: **Hidden files** shows files and folders whose names start with a dot in the tree. It is off by default and the choice is kept. `.git` and `node_modules` stay out of the tree either way.

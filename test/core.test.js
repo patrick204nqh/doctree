@@ -407,3 +407,8 @@ test('isHexColor: only a whole hex color counts', () => {
   for (const ok of ['#E600E6', '#fff', '#abcd', '#11223380']) assert.ok(C.isHexColor(ok), ok);
   for (const no of ['#12345', '#GGG', 'E600E6', '#E600E6 x', '#1234567']) assert.ok(!C.isHexColor(no), no);
 });
+
+test('package: ./core export resolves to viewer/core.js', async () => {
+  const pkg = await import('@patrick204nqh/doctree/core');
+  assert.equal(pkg.buildTree, C.buildTree);
+});

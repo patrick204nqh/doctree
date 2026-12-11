@@ -1,12 +1,21 @@
 {
-  "name": "doctree",
+  "name": "@patrick204nqh/doctree",
   "version": "1.6.0",
-  "description": "A Chrome extension to read a local folder as a tree: Markdown, HTML, JSON, CSV and source files",
+  "description": "A Chrome extension to read a local folder as a tree: Markdown, HTML, JSON, CSV and source files. The pure logic is published as @patrick204nqh/doctree/core",
   "author": "patrick204nqh",
   "license": "MIT",
   "repository": "github:patrick204nqh/doctree",
-  "private": true,
   "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./core": "./viewer/core.js"
+  },
+  "files": [
+    "viewer/core.js"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test 'test/*.test.js'",
     "screenshots": "node scripts/screenshots.mjs",

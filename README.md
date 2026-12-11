@@ -139,6 +139,16 @@ Rendered Markdown is sanitized with DOMPurify and Mermaid runs in strict mode. S
 
 Check the DOM code by loading the extension unpacked. `npm run package` builds `doctree.zip` (the files the extension needs, no tests or brand assets) for the Chrome Web Store; the listing text and permission justifications are in [store/listing.md](./store/listing.md).
 
+### Use the logic as a package
+
+`@patrick204nqh/doctree/core` is `viewer/core.js` on its own: pure ES module, no DOM, no dependencies.
+
+```js
+import { buildTree, parseDelimited, splitFrontmatter, resolveLink } from '@patrick204nqh/doctree/core';
+```
+
+`buildTree` takes a File System Access directory handle (or anything shaped like one). `PURIFY_CONFIG` is the extension's own DOMPurify policy and allows `file:` and `chrome-extension:` links; do not reuse it for web content.
+
 ## Contributing
 
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md) first, and [PRODUCT.md](./PRODUCT.md) for what Doctree is and is not. Changes are listed in [CHANGELOG.md](./CHANGELOG.md).
