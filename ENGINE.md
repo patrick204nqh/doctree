@@ -21,6 +21,20 @@ engine.dispose();    // revokes blob URLs, detaches listeners
 
 `show` replaces everything in `target` and resolves when the file is rendered (Mermaid included). The file is always a `Blob`; the engine never lists a folder, so the host owns the File System Access API (or a fetch to a scheme handler).
 
+### Palette
+
+`theme.css` holds the light and dark colours as custom properties. A host changes some of them with a palette, passed to `createEngine` or swapped with `engine.setPalette(next)`:
+
+```js
+import { accentPalette } from '@patrick204nqh/doctree/palette';
+
+const engine = createEngine({ libs, host, palette: accentPalette('#0a64d6') });
+// or by hand: { light: { link: '#0a64d6' }, dark: { link: '#6cb0f2', 'code-bg': '#10161d' } }
+engine.setPalette(accentPalette('#d6540a')); // CSS follows at once; a Mermaid diagram on the next show
+```
+
+A name is a custom property without its `--` (`bg`, `fg`, `muted`, `border`, `code-bg`, `link`, `hl-*`, `flag-*`, `series-*`, `hover-bg`, `active-bg`, `active-fg`). The values for the theme `host.isDark()` names go on the document element, so the host's own chrome can read them too. With a palette, Mermaid draws with its `base` theme and the page's colours (diagram colours must be plain hex, rgb or hsl); without one it keeps its default and dark themes. `accentPalette(hex)` makes a palette from one `#rrggbb`: links, the selected row, the hover row and the first chart series follow it, and the accent is moved toward black or white only as far as links need 4.5:1 on `theme.css`'s backgrounds.
+
 ## Host
 
 | Member | Replaces | Used for |

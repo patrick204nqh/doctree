@@ -15,6 +15,9 @@
  *                     onView(view) before a file is drawn, onMeta(text) when its size is known later, copy(text, html),
  *                     store { get, set, remove } and scope() for what a table remembers (flags, hidden columns, rows per
  *                     page, wrapped cells); scope() prefixes the keys, so one file in two folders keeps two sets.
+ *   palette           { light, dark }: custom property values over theme.css (see palette.js and accentPalette), put on the
+ *                     document element; Mermaid then draws in the page's colours. engine.setPalette(next) swaps it: the CSS
+ *                     follows at once, a diagram on the next show. Without one, Mermaid uses its own default and dark themes.
  *   allowedUriRegexp  DOMPurify's ALLOWED_URI_REGEXP for Markdown; SAFE_URI by default.
  *   linkCards         false (default), true or { sites }: marks trusted-site links and shows hover cards read from
  *                     those sites. The engine's only network use.
@@ -30,6 +33,7 @@ import { emojify } from './emoji.js';
 import { renderTable } from './table.js';
 import { flash } from './menu.js';
 import { storageShim, interceptLinks } from './frame-shim.js';
+import { applyPalette, mermaidTheme } from './palette.js';
 
 const TEXT_CAP = 256 * 1024; // bytes shown before "Show all"
 const FORMAT_CAP = 1024 * 1024; // largest file shown formatted (JSON); highlighting stops at twice this
@@ -42,7 +46,13 @@ const DIAGRAM = new Set(['mmd', 'mermaid']); // one Mermaid diagram per file
 /** Links Markdown may keep: web links, mail and relative references. Not file:, blob: or chrome-extension:. */
 export const SAFE_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
-export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, linkCards = false, htmlFrameUrl = null }) {
+export function createEngine({ libs, host = {}, palette = null, allowedUriRegexp = SAFE_URI, linkCards = false, htmlFrameUrl = null }) {
+  let colors = palette; // the palette now in force
+  let colorsDoc = null; // the document it was last put on
+  function setPalette(next) {
+    colors = next;
+    if (colorsDoc) applyPalette(colorsDoc.documentElement, colors, host.isDark?.());
+  }
   let blobUrls = []; // object URLs to revoke on the next file
   let current = null; // { file, ext, path, target, tableCopy } of the open file, for copy, links and the table filter
   let off = null; // removes the listeners of the open target
@@ -72,6 +82,8 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     target.classList.add('doctree'); // engine.css styles what is under it
     const id = seq;
     const doc = target.ownerDocument;
+    colorsDoc = doc;
+    applyPalette(doc.documentElement, colors, host.isDark?.()); // the theme may have changed since the last file
     const info = fileInfo(file.name);
     const delim = info.ext === 'csv' ? ',' : info.ext === 'tsv' ? '\t' : null;
     const canPreview = PREVIEW.has(info.ext) && (UNCAPPED.has(info.ext) || file.size <= (delim ? TABLE_CAP : FORMAT_CAP))
@@ -262,7 +274,9 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
   async function runMermaid(target) {
     const nodes = target.querySelectorAll('.mermaid');
     if (!nodes.length) return;
-    libs.mermaid.initialize({ startOnLoad: false, theme: host.isDark?.() ? 'dark' : 'default', securityLevel: 'strict' });
+    const dark = host.isDark?.();
+    const theme = colors ? mermaidTheme(target.ownerDocument.documentElement, dark) : { theme: dark ? 'dark' : 'default' };
+    libs.mermaid.initialize({ startOnLoad: false, ...theme, securityLevel: 'strict' });
     await libs.mermaid.run({ nodes }).catch((err) => console.error('[Doctree] mermaid:', err));
   }
 
@@ -548,7 +562,7 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
     target.replaceChildren(bar, tree);
   }
 
-  return { show, copy, focusFilter, dispose };
+  return { show, copy, focusFilter, dispose, setPalette };
 }
 
 /** A code block or quote with a Copy button that shows on hover. */

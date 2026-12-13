@@ -21,6 +21,7 @@
   "exports": {
     "./core": "./engine/core.js",
     "./engine": "./engine/engine.js",
+    "./palette": "./engine/palette.js",
     "./engine.css": "./engine/engine.css",
     "./theme.css": "./engine/theme.css",
     "./libs/*": "./libs/*",

@@ -145,6 +145,7 @@ Check the DOM code by loading the extension unpacked. `npm run package` builds `
 |---|---|
 | `@patrick204nqh/doctree/engine` | `createEngine({ libs, host })`: shows one file in one element |
 | `@patrick204nqh/doctree/engine.css`, `@patrick204nqh/doctree/theme.css` | The look of what the engine draws, and the light and dark colours it reads |
+| `@patrick204nqh/doctree/palette` | `accentPalette(hex)` and the palette helpers: your own colours over `theme.css`, and Mermaid in them (see [ENGINE.md](./ENGINE.md)) |
 | `@patrick204nqh/doctree/core` | Pure logic with no DOM: tree building, CSV and JSON parsing, front matter, link resolution |
 
 ```js

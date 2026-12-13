@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Package: `createEngine({ palette })` and `engine.setPalette(next)` set your own colours over `theme.css` for the light and dark themes. `@patrick204nqh/doctree/palette` adds `accentPalette('#rrggbb')`, a palette from one accent. With a palette, Mermaid draws in the page's colours (its `base` theme) instead of its default and dark themes.
+
 ## 1.9.1 — 2026-12-13
 
 - Markdown tables wider than their view scroll sideways in their own box instead of being clipped by a narrow host.
