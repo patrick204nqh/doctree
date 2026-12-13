@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.9.1 — 2026-12-13
+
 - Markdown tables wider than their view scroll sideways in their own box instead of being clipped by a narrow host.
 
 ## 1.9.0 — 2026-12-11
