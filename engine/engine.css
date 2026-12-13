@@ -221,6 +221,13 @@
   margin-bottom: 1em;
 }
 
+.doctree .md-table {
+  margin-bottom: 1em;
+  overflow-x: auto;
+}
+
+.doctree .md-table > table { margin-bottom: 0; }
+
 .doctree th,
 .doctree td {
   padding: 8px 12px;

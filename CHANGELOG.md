@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Markdown tables wider than their view scroll sideways in their own box instead of being clipped by a narrow host.
+
 ## 1.9.0 — 2026-12-11
 
 - Package: now ships `libs/` (`marked`, `DOMPurify`, `highlight.js`, `mermaid`, with their licenses) and `THIRD_PARTY_NOTICES`, so a host of the engine has the libraries it was tested with. Load them with `<script src>` from `@patrick204nqh/doctree/libs/*`.

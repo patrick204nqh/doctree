@@ -212,6 +212,11 @@ export function createEngine({ libs, host = {}, allowedUriRegexp = SAFE_URI, lin
       return `<blockquote data-md="${escapeAttr(md)}">\n${this.parser.parse(token.tokens)}</blockquote>\n`;
     };
 
+    // A table wider than the view scrolls in its own box; without it a narrow host clips the table
+    renderer.table = function (token) {
+      return `<div class="md-table">${marked.Renderer.prototype.table.call(this, token)}</div>\n`;
+    };
+
     const { fields, body } = splitFrontmatter(markdown);
     target.innerHTML = DOMPurify.sanitize(marked.parse(body, { renderer, gfm: true, breaks: false }), {
       ADD_ATTR: ['target'],

@@ -173,6 +173,7 @@ test('Markdown shows a table and a heading, with the preview on', async () => {
   assert.ok(view.canPreview);
   assert.equal(target.querySelector('h1').textContent, 'Title');
   assert.deepEqual([...target.querySelectorAll('td')].map((td) => td.textContent), ['1', '2']);
+  assert.ok(target.querySelector('.md-table > table'), 'a Markdown table sits in its own scroll box');
 });
 
 test('Markdown drops scripts, handlers and javascript: and file: links by default; the host can allow file:', async () => {
