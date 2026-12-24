@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.10.1 — 2026-12-24
+
 - Markdown: a `markdown` or `md` code block wraps its long lines instead of scrolling sideways. Copy still gives the text as written.
 
 ## 1.10.0 — 2026-12-13
